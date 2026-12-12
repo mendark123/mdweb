@@ -1,0 +1,32 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · mdweb</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{{if .User}}
+<header class="top">
+  <div class="brand">mdweb</div>
+  <nav>
+    <a href="/" {{if eq .Active "dashboard"}}class="on"{{end}}>Panou</a>
+    <a href="/domains/blocked" {{if and (eq .Active "domains") (eq .Title "Domenii blocate")}}class="on"{{end}}>Domenii blocate</a>
+    <a href="/domains/nobump" {{if and (eq .Active "domains") (ne .Title "Domenii blocate")}}class="on"{{end}}>Excepții HTTPS</a>
+    <a href="/logs" {{if eq .Active "logs"}}class="on"{{end}}>Loguri</a>
+  </nav>
+  <form method="post" action="/logout" class="logout">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <span>{{.User}}</span> <button type="submit" class="link">Ieșire</button>
+  </form>
+</header>
+{{end}}
+<main>
+  {{if and .User .WeakPass}}<div class="msg warn">Parola de administrator este cea implicită sau prea scurtă. Schimbați <code>MDWEB_ADMIN_PASSWORD</code> în <code>.env</code> și reporniți containerul <code>admin</code>.</div>{{end}}
+  {{if .OK}}<div class="msg ok">{{.OK}}</div>{{end}}
+  {{if .Err}}<div class="msg err">{{.Err}}</div>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>{{end}}

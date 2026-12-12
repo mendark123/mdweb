@@ -1,6 +1,6 @@
 # mdweb: gateway web open source
-# Pornire: cp .env.example .env && docker compose up -d
-# Mod gateway (2 plăci de rețea): docker compose --profile gateway up -d
+# Pornire: cp .env.example .env && docker compose up -d --build
+# Mod gateway (2 plăci de rețea, etapa 5): docker compose --profile gateway up -d
 
 name: mdweb
 
@@ -11,6 +11,7 @@ x-profile-env: &profile-env
 
 services:
   # --- DNS filtering -------------------------------------------------------
+  # Variabilele DNS_SERVER_* sunt citite doar la prima pornire (când volumul e gol).
   dns:
     image: technitium/dns-server:latest
     container_name: mdweb-dns
@@ -20,6 +21,9 @@ services:
       DNS_SERVER_DOMAIN: ${MDWEB_DNS_DOMAIN:-mdweb.local}
       DNS_SERVER_ADMIN_PASSWORD: ${MDWEB_DNS_ADMIN_PASSWORD:?Setează MDWEB_DNS_ADMIN_PASSWORD în .env}
       DNS_SERVER_FORWARDERS: ${MDWEB_DNS_FORWARDERS:-1.1.1.1,9.9.9.9}
+      DNS_SERVER_RECURSION: AllowOnlyForPrivateNetworks
+      DNS_SERVER_ENABLE_BLOCKING: "true"
+      DNS_SERVER_BLOCK_LIST_URLS: ${MDWEB_DNS_BLOCKLISTS:-}
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/udp"
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/tcp"
@@ -39,19 +43,20 @@ services:
 
   icap-av:
     <<: *profile-env
-    build: ./services/icap-av          # c-icap + SquidClamav (etapa 1)
+    build: ./services/icap-av          # c-icap + SquidClamav
     container_name: mdweb-icap-av
     restart: unless-stopped
     depends_on: [clamav]
     volumes:
-      - generated-config:/etc/mdweb:ro
+      - logs:/var/log/mdweb
     networks: [mdweb]
 
-  # --- Filtrul de conținut (ICAP, Go) --------------------------------------
+  # --- Filtrul de conținut (ICAP, Go): etapa 2 ------------------------------
   filter:
     <<: *profile-env
-    build: ./services/filter           # mdweb-filter (etapa 2)
+    build: ./services/filter
     container_name: mdweb-filter
+    profiles: [filter]
     restart: unless-stopped
     volumes:
       - generated-config:/etc/mdweb:ro
@@ -61,39 +66,42 @@ services:
   # --- Proxy ---------------------------------------------------------------
   squid:
     <<: *profile-env
-    build: ./services/squid            # Squid cu SSL-Bump (etapa 1)
+    build: ./services/squid            # Squid cu SSL-Bump
     container_name: mdweb-squid
     restart: unless-stopped
-    depends_on: [filter, icap-av]
+    depends_on: [dns, icap-av, admin]
+    shm_size: ${MDWEB_SQUID_SHM:-2g}   # memorie partajată pentru workerii SMP și cache_mem
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:${MDWEB_PROXY_PORT:-3128}:3128/tcp"
     volumes:
       - generated-config:/etc/mdweb:ro
       - squid-cache:/var/spool/squid
       - squid-ssl:/var/lib/mdweb/ssl
+      - ca-public:/var/lib/mdweb/ca-public
       - logs:/var/log/mdweb
     networks: [mdweb]
 
   # --- Administrare --------------------------------------------------------
   admin:
     <<: *profile-env
-    build: ./services/admin            # mdweb-admin (etapa 1)
+    build: ./services/admin            # mdweb-admin
     container_name: mdweb-admin
     restart: unless-stopped
-    depends_on: [dns]
+    environment:
+      MDWEB_DNS_API: http://dns:5380
     ports:
       - "${MDWEB_MGMT_IP:-127.0.0.1}:${MDWEB_ADMIN_PORT:-8443}:8443/tcp"
     volumes:
       - generated-config:/etc/mdweb
       - admin-data:/var/lib/mdweb/admin
+      - ca-public:/var/lib/mdweb/ca-public:ro
       - logs:/var/log/mdweb:ro
-      - /var/run/docker.sock:/var/run/docker.sock   # reîncarcă serviciile după schimbări de configurare
     networks: [mdweb]
 
-  # --- Mod gateway (2 plăci de rețea), opțional ----------------------------
+  # --- Mod gateway (2 plăci de rețea): etapa 5 ------------------------------
   gateway:
     <<: *profile-env
-    build: ./services/gateway          # nftables, NAT, redirect (etapa 5)
+    build: ./services/gateway
     container_name: mdweb-gateway
     profiles: [gateway]
     restart: unless-stopped
@@ -111,5 +119,6 @@ volumes:
   generated-config:
   squid-cache:
   squid-ssl:
+  ca-public:
   admin-data:
   logs:

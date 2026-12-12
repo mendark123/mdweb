@@ -1,0 +1,35 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<h1>{{.Heading}}</h1>
+<p class="muted">{{.Description}}</p>
+
+<section class="card">
+  <h2>Adaugă</h2>
+  <form method="post" action="/domains/{{.List}}/add">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <textarea name="domains" rows="4" placeholder="exemplu.ro&#10;https://www.alt-site.com/pagina&#10;(câte unul pe linie sau separate prin virgulă)"></textarea>
+    <button type="submit">Adaugă</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Listă ({{len .Domains}})</h2>
+  {{$list := .List}}
+  <table>
+    <tbody>
+    {{range .Domains}}
+      <tr><td><code>{{.}}</code> <span class="muted">și subdomeniile</span></td>
+        <td class="right">
+          <form method="post" action="/domains/{{$list}}/remove">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <input type="hidden" name="domain" value="{{.}}">
+            <button type="submit" class="small danger">Șterge</button>
+          </form>
+        </td></tr>
+    {{else}}<tr><td class="muted">Lista este goală.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+{{end}}

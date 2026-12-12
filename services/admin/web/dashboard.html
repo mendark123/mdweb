@@ -1,0 +1,47 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Panou</h1>
+<div class="tiles">
+  <a class="tile" href="/domains/blocked"><span class="num">{{.Blocked}}</span><span>domenii blocate</span></a>
+  <a class="tile" href="/domains/nobump"><span class="num">{{.NoBump}}</span><span>excepții HTTPS</span></a>
+  <a class="tile" href="/logs"><span class="num">{{.Requests}}</span><span>cereri recente</span></a>
+  <a class="tile" href="/logs?blocked=1"><span class="num">{{.Denied}}</span><span>cereri blocate</span></a>
+</div>
+
+<section class="card">
+  <h2>DNS (Technitium)</h2>
+  {{if not .DNS.Enabled}}
+    <p class="muted">Sincronizarea este dezactivată (lipsește <code>MDWEB_DNS_ADMIN_PASSWORD</code>).</p>
+  {{else if .DNS.LastErr}}
+    <p class="bad">Ultima sincronizare a eșuat: {{.DNS.LastErr}}</p>
+    <p class="muted">Se reîncearcă automat în fiecare minut.</p>
+  {{else}}
+    <p class="good">Sincronizat. Ultima verificare: {{fmtTime .DNS.LastSync}}</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Certificatul CA pentru inspecția HTTPS</h2>
+  {{if .CAReady}}
+    <p>Instalați acest certificat pe calculatoarele din rețea, în <em>Trusted Root Certification Authorities</em> (prin GPO în Active Directory).</p>
+    <p><a class="button" href="/ca.crt">Descarcă mdweb-ca.crt</a></p>
+  {{else}}
+    <p class="muted">Certificatul nu a fost generat încă. Apare după prima pornire a containerului <code>squid</code>.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Activitate recentă</h2>
+  {{if .LogErr}}<p class="muted">{{.LogErr}}</p>{{else}}
+  <table>
+    <thead><tr><th>Ora</th><th>Client</th><th>Utilizator</th><th>Rezultat</th><th>URL</th></tr></thead>
+    <tbody>
+    {{range .Recent}}
+      <tr {{if .Blocked}}class="blocked"{{end}}><td>{{fmtTime .Time}}</td><td>{{.Client}}</td><td>{{.User}}</td><td>{{.Result}}</td><td class="url">{{.URL}}</td></tr>
+    {{else}}<tr><td colspan="5" class="muted">Nicio cerere încă.</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}
+{{end}}

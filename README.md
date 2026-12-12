@@ -2,7 +2,7 @@
 
 **Gateway web open source**: filtrare de conținut, antivirus prin ICAP și filtrare DNS, administrate dintr-o singură interfață web.
 
-> Stare: **în dezvoltare (schelet inițial)**. Componentele se adaugă pe rând, conform [planului](docs/roadmap.md).
+> Stare: **etapa 1 (MVP), netestată încă pe server**. Proxy cu inspecție HTTPS, antivirus ClamAV, DNS filtrat și interfață de administrare minimă. Vezi [planul](docs/roadmap.md).
 
 ## Ce face
 
@@ -36,16 +36,16 @@ Același cod, trei profiluri de resurse, alese cu `MDWEB_PROFILE` din `.env`:
 
 ## Pornire rapidă
 
-> Încă nu funcțional: serviciile proprii (`filter`, `admin`) și imaginile Squid și ICAP se construiesc în etapele următoare.
-
 ```bash
 git clone https://github.com/mendark123/mdweb.git
 cd mdweb
-cp .env.example .env      # completează setările
-docker compose up -d
+cp .env.example .env      # completează setările (parole, rețele, IP-uri)
+docker compose up -d --build
 ```
 
-Cerințe: Linux (Debian 12+/Ubuntu 24.04+ recomandat), Docker Engine cu Compose v2.
+Apoi deschide `https://IP-server:8443`, descarcă certificatul CA și instalează-l pe clienți.
+
+Ghid complet, cu teste: [docs/instalare-almalinux.md](docs/instalare-almalinux.md). Cerințe: Linux cu Docker Engine și Compose v2 (testat pentru AlmaLinux 10).
 
 ## Notă legală pentru utilizarea în firme
 

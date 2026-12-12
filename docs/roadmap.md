@@ -5,12 +5,17 @@
 - [x] `docker-compose.yml` cu toate serviciile declarate
 - [x] Profiluri de dimensionare (`small`, `medium`, `large`)
 
-## Etapa 1: MVP
-- [ ] Imagine Squid cu SSL-Bump, generare CA internă, peek-and-splice, liste de excepții
-- [ ] Imagine c-icap + SquidClamav, legată de `clamd`
-- [ ] Technitium cu liste de blocare implicite (malware, phishing, reclame)
-- [ ] `mdweb-admin` minim: login local, politici simple, vizualizare loguri
-- [ ] Pagină de blocare comună (DNS și proxy)
+## Etapa 1: MVP (scrisă, în testare pe server)
+- [x] Imagine Squid cu SSL-Bump, generare CA internă, peek-and-splice, liste de excepții
+- [x] Reîncărcare automată a Squid la schimbarea politicilor (fără acces la socket-ul Docker)
+- [x] Imagine c-icap + SquidClamav, legată de `clamd`
+- [x] Lanț ICAP configurabil: ClamAV + antivirus comercial opțional
+- [x] Technitium cu liste de blocare implicite (malware, reclame) și sincronizare prin API
+- [x] `mdweb-admin` minim: login local, domenii blocate, excepții HTTPS, loguri, descărcare CA
+- [x] Pagină de blocare în proxy
+- [ ] Test complet pe AlmaLinux 10
+- [ ] Pagină de blocare și pentru DNS (azi DNS-ul răspunde cu 0.0.0.0/NXDOMAIN)
+- [ ] Pagină de virus detectat în română
 
 ## Etapa 2: filtrul de conținut (`mdweb-filter`)
 - [ ] Server ICAP în Go (REQMOD/RESPMOD, preview, 204)

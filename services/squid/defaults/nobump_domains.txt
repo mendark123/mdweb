@@ -1,0 +1,2 @@
+# Domenii care NU sunt decriptate (splice). Lista reală este generată de mdweb-admin.
+.invalid

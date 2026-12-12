@@ -6,4 +6,6 @@ Interfața web și API-ul de administrare (etapa 1).
 - reîncarcă serviciile după schimbări
 - loguri, rapoarte, login AD pentru administratori (etapa 3)
 
-**Securitate:** containerul are acces la socket-ul Docker ca să poată reîncărca serviciile, ceea ce înseamnă acces de root pe server. Interfața e expusă doar pe `MDWEB_MGMT_IP`. Într-o etapă ulterioară, accesul la Docker va trece printr-un proxy de socket cu drepturi limitate.
+**Securitate:** nu are acces la socket-ul Docker. Scrie fișierele de politici în volumul `generated-config`, iar containerul `squid` le detectează și se reîncarcă singur (la ~5 secunde). Interfața e expusă doar pe `MDWEB_MGMT_IP`.
+
+Dezvoltare și teste: `go test ./...` (doar biblioteca standard Go, fără dependențe externe).
