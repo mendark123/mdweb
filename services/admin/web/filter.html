@@ -5,7 +5,7 @@
 <h1>Web filter</h1>
 <p class="muted">Applies to everyone in the <em>default</em> policy. Groups set to <em>unrestricted</em> (see <a href="/groups">Groups</a>) are not filtered. Changes take effect within a few seconds.</p>
 
-<form method="post" action="/filter/settings">
+<form method="post" action="/filter/settings" autocomplete="off">
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <section class="card">
   <h2>Blocked categories</h2>
@@ -45,7 +45,7 @@
     </tbody>
   </table>
   <h3>Add a rule</h3>
-  <form method="post" action="/filter/schedules/add">
+  <form method="post" action="/filter/schedules/add" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div class="checks days">{{range .Days}}<label class="check"><input type="checkbox" name="day" value="{{.}}"> {{.}}</label>{{end}}</div>
     <div class="row"><label>From <input name="from" type="time" value="09:00" required></label><label>To <input name="to" type="time" value="17:00" required></label></div>

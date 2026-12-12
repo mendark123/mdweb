@@ -480,3 +480,19 @@ func TestHTTPSPage(t *testing.T) {
 		t.Fatalf("nobump add should return to /https: %s", resp.Request.URL)
 	}
 }
+
+func TestNoStoreHeader(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: dir}, store)
+	srv := httptest.NewTLSServer(a.routes())
+	defer srv.Close()
+	resp, _ := srv.Client().Get(srv.URL + "/login")
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("pages must not be cached: %q", resp.Header.Get("Cache-Control"))
+	}
+	resp, _ = srv.Client().Get(srv.URL + "/static/style.css")
+	if resp.Header.Get("Cache-Control") == "no-store" {
+		t.Fatal("static files may be cached")
+	}
+}
