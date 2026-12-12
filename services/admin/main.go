@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the image has no zoneinfo files
 )
 
 //go:embed web
@@ -128,6 +129,14 @@ func redirectMsg(w http.ResponseWriter, r *http.Request, path, key, msg string) 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("[mdweb-admin] ")
+	// Times in the UI (logs, last sync) are shown in MDWEB_TIMEZONE.
+	if tz := env("MDWEB_TIMEZONE", "UTC"); tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			time.Local = loc
+		} else {
+			log.Printf("MDWEB_TIMEZONE: %v; using UTC", err)
+		}
+	}
 	cfg := loadConfig()
 
 	store, err := NewStore(cfg.dataDir, cfg.policyDir, defaultNoBump)
