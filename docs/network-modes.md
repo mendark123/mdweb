@@ -54,7 +54,7 @@ MDWEB_LAN_IF=eth0      # the only interface
 MDWEB_WAN_IF=          # empty
 ```
 
-The `gateway` container turns off ICMP redirects. Otherwise the kernel would tell clients to talk to the router directly, because it is on the same network, and filtering would be bypassed. Traffic leaving mdweb is masqueraded, so replies come back through mdweb.
+The `gateway` container turns off ICMP redirects. Otherwise the kernel would tell clients to talk to the router directly, because it is on the same network, and filtering would be bypassed. Traffic to the Internet leaving mdweb is masqueraded, so replies come back through mdweb. Traffic to internal networks is not.
 
 Traffic enters and leaves through the same interface, so the available bandwidth is about half of the link speed. With a 1 Gbps link this is plenty for small and medium sites.
 
@@ -91,6 +91,7 @@ Plain HTTP is always fully filtered.
 - **Bypass:** a user can still set the real router as their gateway by hand. As with the proxy, the firewall must accept Internet traffic only from mdweb.
 - **Single point of failure:** if mdweb goes down, clients that use it as gateway lose Internet access.
 - **Identification by IP:** there is no Kerberos login in transparent mode, so rules apply per IP address or network. A captive portal with AD login is planned.
+- **Connections from other internal networks** (RDP or SSH from another subnet or a VPN) reach a client directly through the router, while the client's reply goes through mdweb. This works because traffic to internal networks (`MDWEB_NO_INTERCEPT`) is forwarded without NAT. If the router is a stateful firewall that drops such asymmetric traffic, give those networks a route through mdweb on the router, or keep the clients that must be reachable on the router as gateway.
 - **IPv6** is not filtered in transparent mode. Disable IPv6 router advertisements on the LAN, or block IPv6 to the Internet on the firewall, so that clients do not bypass mdweb over IPv6.
 - **Applications with pinned certificates** (some banking apps, updaters) refuse the mdweb certificate. Add them to the HTTPS exceptions.
 - **Host firewall:** `scripts/install.sh --mode gateway` opens the proxy ports and allows forwarding in firewalld or ufw.

@@ -56,9 +56,12 @@ if is_true "${NAT:-true}"; then
   if [ -n "$WAN_IF" ]; then
     echo "		oifname \"$WAN_IF\" ip saddr @lan_nets masquerade"
   else
-    # One interface: masquerade towards the router, so that replies come back
-    # through mdweb instead of going straight from the router to the client.
-    echo "		oifname \"$LAN_IF\" ip saddr @lan_nets ip daddr != @lan_nets masquerade"
+    # One interface: masquerade Internet traffic towards the router, so that
+    # replies come back through mdweb. Traffic to internal networks is NOT
+    # masqueraded: connections that come in through the router (RDP, SSH from
+    # another subnet or a VPN) reach the client directly, and the client's reply
+    # passes through mdweb; with NAT the reply would have the wrong source address.
+    echo "		oifname \"$LAN_IF\" ip saddr @lan_nets ip daddr != @no_intercept masquerade"
   fi
 fi
 
