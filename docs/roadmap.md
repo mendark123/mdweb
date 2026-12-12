@@ -5,7 +5,7 @@
 - [x] `docker-compose.yml` with all services declared
 - [x] Sizing profiles (`small`, `medium`, `large`)
 
-## Stage 1: MVP (written, testing on a server)
+## Stage 1: MVP ✅ (tested on AlmaLinux 10)
 - [x] Squid image with SSL-Bump, internal CA generation, peek-and-splice, exception list
 - [x] Automatic Squid reconfiguration when policies change (no Docker socket access)
 - [x] c-icap + SquidClamav image, connected to `clamd`
@@ -14,14 +14,14 @@
 - [x] Minimal `mdweb-admin`: local login, blocked domains, HTTPS exceptions, logs, CA download
 - [x] Proxy block page
 - [x] Install script for EL9, EL10, Debian and Ubuntu
-- [ ] Full test on a live server
+- [x] Full test on a live server (AlmaLinux 10, explicit proxy)
 - [ ] Block page for DNS as well (today DNS returns a blocked answer: 0.0.0.0 or NXDOMAIN)
 - [ ] Custom "virus found" page
 
-## Stage 2: content filter (`mdweb-filter`) (written, testing on a server)
+## Stage 2: content filter (`mdweb-filter`) ✅ (tested on AlmaLinux 10)
 - [x] ICAP server in Go (REQMOD/RESPMOD, preview, 204, keep-alive)
 - [x] URL categories (UT1 Toulouse), downloaded and refreshed daily; only enabled categories are loaded in memory
-- [x] Allowed sites list (never filtered)
+- [x] Allowed sites list (never filtered), with OS update sites by default
 - [x] Blocking by file extension (URL and download name) and MIME type
 - [x] Groups by network/IP or user name, with `default` or `unrestricted` policy
 - [x] Time-based rules (also across midnight)
@@ -37,12 +37,13 @@
 - [ ] HTML analysis with weighted phrases
 - [ ] Enforced Safe Search (Google, Bing, YouTube restricted mode)
 
-## Stage 5: transparent gateway mode (one or two network interfaces) (written, testing on a server)
+## Stage 5: transparent gateway mode (one or two network interfaces) (tested with one interface)
 - [x] Explicit proxy and transparent mode at the same time
 - [x] `gateway` container: nftables, NAT, DNS/HTTP/HTTPS redirect, QUIC and DoT blocking, no ICMP redirects, DOCKER-USER rules, self-healing, cleanup
 - [x] Squid in the host network namespace, `intercept` ports and transparent SSL-Bump
 - [x] HTTPS decryption per network; server name (SNI) filtering with categories for the other clients
 - [x] Installer: `--mode gateway`, `--lan-if`, `--wan-if`, firewalld/ufw
+- [ ] Test: two interfaces, and clients without decryption (server name filtering)
 - [ ] Captive portal with AD login
 - [ ] IPv6 in transparent mode
 

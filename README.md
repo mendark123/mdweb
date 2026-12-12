@@ -2,7 +2,7 @@
 
 **Open source secure web gateway**: content filtering, ICAP antivirus scanning and DNS filtering, managed from a single web interface.
 
-> Status: **stages 1, 2 and 5, not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, transparent gateway mode, and an admin UI. See the [roadmap](docs/roadmap.md).
+> Status: **stages 1, 2 and 5 work; tested on AlmaLinux 10** (explicit proxy, and transparent gateway with one network interface). HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, transparent gateway mode, and an admin UI. See the [roadmap](docs/roadmap.md).
 
 ## What it does
 
