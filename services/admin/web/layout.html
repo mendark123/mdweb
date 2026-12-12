@@ -16,7 +16,7 @@
     <a href="/groups" {{if eq .Nav "groups"}}class="on"{{end}}>Groups</a>
     <a href="/domains/blocked" {{if eq .Nav "domains-blocked"}}class="on"{{end}}>Blocked</a>
     <a href="/domains/allowed" {{if eq .Nav "domains-allowed"}}class="on"{{end}}>Allowed</a>
-    <a href="/domains/nobump" {{if eq .Nav "domains-nobump"}}class="on"{{end}}>HTTPS exceptions</a>
+    <a href="/https" {{if eq .Nav "https"}}class="on"{{end}}>HTTPS inspection</a>
     <a href="/logs" {{if eq .Nav "logs"}}class="on"{{end}}>Logs</a>
   </nav>
   <form method="post" action="/logout" class="logout">

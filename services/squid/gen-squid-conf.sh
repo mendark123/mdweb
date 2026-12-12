@@ -11,10 +11,14 @@ policy_file() {
   if [ -e "$POLICY_DIR/$1" ]; then echo "$POLICY_DIR/$1"; else echo "$DEFAULTS_DIR/$1"; fi
 }
 
-# IP address of a Docker service. Squid uses Technitium as its DNS server,
-# which does not know Docker's internal names, so they are resolved here.
+# IP address of a service. Squid runs in the host network namespace and uses
+# Technitium as its DNS server, so services are given as static IP addresses
+# (see docker-compose.yml); host names are still resolved for other setups.
 resolve() {
-  getent hosts "$1" 2>/dev/null | awk 'NR==1 {print $1}'
+  case "$1" in
+    *[!0-9.]*) getent hosts "$1" 2>/dev/null | awk 'NR==1 {print $1}' ;;
+    ?*) echo "$1" ;;
+  esac
 }
 
 is_true() {
@@ -27,6 +31,10 @@ DISK_CACHE=${SQUID_DISK_CACHE_MB:-0}
 CERT_CACHE=${SQUID_SSL_CERT_CACHE_MB:-16}
 ALLOWED_NETS=${MDWEB_ALLOWED_NETS:-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}
 HOSTNAME_VISIBLE=${MDWEB_PROXY_FQDN:-mdweb-proxy}
+PROXY_PORT=${MDWEB_PROXY_PORT:-3128}
+LISTEN_IP=${MDWEB_LISTEN_IP:-0.0.0.0}
+MODE=$(echo "${MDWEB_MODE:-proxy}" | tr 'A-Z' 'a-z')
+CA_PEM=/var/lib/mdweb/ssl/private/ca.pem
 
 DNS_IP=$(resolve "${MDWEB_DNS_HOST:-dns}")
 AV_IP=$(resolve "${MDWEB_AV_HOST:-icap-av}")
@@ -69,7 +77,22 @@ acl Safe_ports port 80 21 443 70 210 280 488 591 777 1025-65535
 acl CONNECT method CONNECT
 acl step1 at_step SslBump1
 acl mdweb_blocked dstdomain "$(policy_file blocked_domains.txt)"
+acl mdweb_blocked_sni ssl::server_name "$(policy_file blocked_domains.txt)"
 acl mdweb_nobump ssl::server_name "$(policy_file nobump_domains.txt)"
+# Clients whose HTTPS is decrypted (they must trust the mdweb CA)
+acl mdweb_bump_nets src "$(policy_file bump_networks.txt)"
+EOF
+
+if [ -n "$FILTER_IP" ]; then
+  # For HTTPS that is not decrypted, the web filter is asked about the server
+  # name (SNI) from the TLS handshake, so categories still apply.
+  cat <<EOF
+external_acl_type mdweb_sni children-max=$((WORKERS * 2)) children-startup=1 concurrency=100 ttl=300 negative_ttl=300 %ssl::>sni %SRC %un /opt/mdweb/mdweb-sni-check http://$FILTER_IP:1345 $FILTER_BYPASS
+acl mdweb_sni_blocked external mdweb_sni
+EOF
+fi
+
+cat <<EOF
 
 # --- Access rules -------------------------------------------------------
 http_access deny !Safe_ports
@@ -82,20 +105,48 @@ http_access allow localnet
 http_access allow localhost
 http_access deny all
 
-# --- Port and HTTPS inspection ------------------------------------------
-http_port 3128 ssl-bump tls-cert=/var/lib/mdweb/ssl/private/ca.pem generate-host-certificates=on dynamic_cert_mem_cache_size=8MB
+# --- Ports -------------------------------------------------------------
+EOF
+
+if [ "$LISTEN_IP" = "0.0.0.0" ] || [ -z "$LISTEN_IP" ]; then
+  PROXY_ADDR=$PROXY_PORT
+else
+  PROXY_ADDR=$LISTEN_IP:$PROXY_PORT
+  [ "$LISTEN_IP" = "127.0.0.1" ] || echo "http_port 127.0.0.1:$PROXY_PORT ssl-bump tls-cert=$CA_PEM generate-host-certificates=on dynamic_cert_mem_cache_size=8MB"
+fi
+echo "# explicit proxy (browsers configured with a proxy or PAC file)"
+echo "http_port $PROXY_ADDR ssl-bump tls-cert=$CA_PEM generate-host-certificates=on dynamic_cert_mem_cache_size=8MB"
+
+if [ "$MODE" = "gateway" ]; then
+  cat <<EOF
+# transparent mode: traffic redirected here by the gateway container (nftables)
+http_port 3129 intercept
+https_port 3130 intercept ssl-bump tls-cert=$CA_PEM generate-host-certificates=on dynamic_cert_mem_cache_size=8MB
+EOF
+fi
+
+cat <<EOF
+
+# --- HTTPS inspection -----------------------------------------------------
 sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/mdweb/ssl/certdb -M ${CERT_CACHE}MB
 sslcrtd_children $((WORKERS * 8)) startup=$WORKERS idle=$WORKERS
 tls_outgoing_options cafile=/etc/ssl/certs/ca-certificates.crt
 
+# Step 1: read the TLS ClientHello to learn the server name (SNI).
 ssl_bump peek step1
-ssl_bump splice mdweb_nobump
 EOF
 
 if is_true "${MDWEB_SSL_BUMP:-true}"; then
+  # Clients outside the decryption networks: decide on the server name only.
+  echo "ssl_bump terminate !mdweb_bump_nets mdweb_blocked_sni"
+  [ -z "$FILTER_IP" ] || echo "ssl_bump terminate !mdweb_bump_nets mdweb_sni_blocked"
+  echo "ssl_bump splice mdweb_nobump"
+  echo "ssl_bump splice !mdweb_bump_nets"
   echo "ssl_bump bump all"
 else
-  echo "# MDWEB_SSL_BUMP=false: HTTPS is not decrypted (filtering by domain name only)"
+  echo "# MDWEB_SSL_BUMP=false: HTTPS is never decrypted (filtering by server name only)"
+  echo "ssl_bump terminate mdweb_blocked_sni"
+  [ -z "$FILTER_IP" ] || echo "ssl_bump terminate mdweb_sni_blocked"
   echo "ssl_bump splice all"
 fi
 

@@ -1,0 +1,4 @@
+# Networks whose HTTPS traffic is decrypted. The real list is written by mdweb-admin.
+# Default: all clients.
+0.0.0.0/0
+::/0

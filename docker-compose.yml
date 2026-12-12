@@ -1,6 +1,11 @@
 # mdweb: open source secure web gateway
 # Start: ./scripts/install.sh && docker compose up -d --build
-# Gateway mode (two network interfaces, stage 5): docker compose --profile gateway up -d
+# Transparent gateway mode: set MDWEB_MODE=gateway in .env (or: install.sh --mode gateway)
+#
+# Network layout: the internal services have fixed addresses on the "mdweb"
+# bridge network (MDWEB_DOCKER_NET.x). Squid and the gateway container run in
+# the host network namespace: Squid must see the original destination of
+# intercepted connections and the real client addresses.
 
 name: mdweb
 
@@ -30,7 +35,9 @@ services:
       - "${MDWEB_MGMT_IP:-127.0.0.1}:5380:5380/tcp"   # Technitium console (management only)
     volumes:
       - dns-config:/etc/dns
-    networks: [mdweb]
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.53
 
   # --- Antivirus -----------------------------------------------------------
   clamav:
@@ -39,7 +46,9 @@ services:
     restart: unless-stopped
     volumes:
       - clamav-db:/var/lib/clamav
-    networks: [mdweb]
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.12
 
   icap-av:
     <<: *profile-env
@@ -49,7 +58,9 @@ services:
     depends_on: [clamav]
     volumes:
       - logs:/var/log/mdweb
-    networks: [mdweb]
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.10
 
   # --- Content filter (ICAP, Go) --------------------------------------------
   filter:
@@ -61,25 +72,29 @@ services:
       - generated-config:/etc/mdweb:ro
       - filter-lists:/var/lib/mdweb/lists
       - logs:/var/log/mdweb
-    networks: [mdweb]
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.11
 
-  # --- Proxy ---------------------------------------------------------------
+  # --- Proxy (host network) --------------------------------------------------
   squid:
     <<: *profile-env
     build: ./services/squid            # Squid with SSL-Bump
     container_name: mdweb-squid
     restart: unless-stopped
     depends_on: [dns, icap-av, filter, admin]
+    network_mode: host
     shm_size: ${MDWEB_SQUID_SHM:-2g}   # shared memory for SMP workers and cache_mem
-    ports:
-      - "${MDWEB_LISTEN_IP:-0.0.0.0}:${MDWEB_PROXY_PORT:-3128}:3128/tcp"
+    environment:
+      MDWEB_DNS_HOST: ${MDWEB_DOCKER_NET:-172.31.250}.53
+      MDWEB_AV_HOST: ${MDWEB_DOCKER_NET:-172.31.250}.10
+      MDWEB_FILTER_HOST: ${MDWEB_DOCKER_NET:-172.31.250}.11
     volumes:
       - generated-config:/etc/mdweb:ro
       - squid-cache:/var/spool/squid
       - squid-ssl:/var/lib/mdweb/ssl
       - ca-public:/var/lib/mdweb/ca-public
       - logs:/var/log/mdweb
-    networks: [mdweb]
 
   # --- Management -----------------------------------------------------------
   admin:
@@ -88,7 +103,7 @@ services:
     container_name: mdweb-admin
     restart: unless-stopped
     environment:
-      MDWEB_DNS_API: http://dns:5380
+      MDWEB_DNS_API: http://${MDWEB_DOCKER_NET:-172.31.250}.53:5380
     ports:
       - "${MDWEB_MGMT_IP:-127.0.0.1}:${MDWEB_ADMIN_PORT:-8443}:8443/tcp"
     volumes:
@@ -97,21 +112,32 @@ services:
       - ca-public:/var/lib/mdweb/ca-public:ro
       - filter-lists:/var/lib/mdweb/lists:ro
       - logs:/var/log/mdweb:ro
-    networks: [mdweb]
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.20
 
-  # --- Gateway mode (two network interfaces): stage 5 -----------------------
+  # --- Transparent gateway mode (one or two network interfaces) -----------------
+  # Routing, NAT and redirection of DNS/HTTP/HTTPS with nftables on the host.
+  # Privileged: it changes kernel settings (ip_forward, ICMP redirects) of the host.
+  # With MDWEB_MODE=proxy it removes its rules and stays idle.
   gateway:
     <<: *profile-env
     build: ./services/gateway
     container_name: mdweb-gateway
-    profiles: [gateway]
     restart: unless-stopped
     network_mode: host
-    cap_add: [NET_ADMIN, NET_RAW]
+    privileged: true
+    depends_on: [squid, dns]
+    environment:
+      MDWEB_DNS_IP: ${MDWEB_DOCKER_NET:-172.31.250}.53
+      MDWEB_DOCKER_SUBNET: ${MDWEB_DOCKER_NET:-172.31.250}.0/24
 
 networks:
   mdweb:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${MDWEB_DOCKER_NET:-172.31.250}.0/24
 
 volumes:
   dns-config:

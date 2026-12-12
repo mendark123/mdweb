@@ -3,7 +3,7 @@
 <h1>Dashboard</h1>
 <div class="tiles">
   <a class="tile" href="/domains/blocked"><span class="num">{{.Blocked}}</span><span>blocked domains</span></a>
-  <a class="tile" href="/domains/nobump"><span class="num">{{.NoBump}}</span><span>HTTPS exceptions</span></a>
+  <a class="tile" href="/https"><span class="num">{{.NoBump}}</span><span>HTTPS exceptions</span></a>
   <a class="tile" href="/logs"><span class="num">{{.Requests}}</span><span>recent requests</span></a>
   <a class="tile" href="/logs?blocked=1"><span class="num">{{.Denied}}</span><span>blocked by the proxy</span></a>
   <a class="tile" href="/logs/filter"><span class="num">{{.FilterBlocks}}</span><span>blocked by the web filter</span></a>

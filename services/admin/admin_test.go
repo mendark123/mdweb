@@ -433,3 +433,50 @@ func mustGet(t *testing.T, c *http.Client, u string) *http.Response {
 	}
 	return resp
 }
+
+func TestHTTPSPage(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), defaultNoBump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: dir, sslBump: true,
+		catalogPath: filepath.Join(dir, "c.json"), filterLog: filepath.Join(dir, "b.log"), caPublic: filepath.Join(dir, "ca.crt")}, store)
+	srv := httptest.NewTLSServer(a.routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := srv.Client()
+	c.Jar = jar
+	resp, _ := c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"long-password-123"}})
+	csrf := between(readBody(resp), `name="csrf" value="`, `"`)
+	bump := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, "squid", "bump_networks.txt"))
+		return string(b)
+	}
+	if !strings.Contains(bump(), "0.0.0.0/0") {
+		t.Fatalf("empty list must mean all clients: %s", bump())
+	}
+	if body := readBody(mustGet(t, c, srv.URL+"/https")); !strings.Contains(body, "All clients") || !strings.Contains(body, "paypal.com") {
+		t.Fatalf("https page: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/https/networks/add", url.Values{"csrf": {csrf}, "networks": {"192.168.10.0/24 10.0.5.7 192.168.10.0/24"}})
+	if body := readBody(resp); !strings.Contains(body, "Saved") {
+		t.Fatalf("add: %s", body)
+	}
+	if b := bump(); strings.Contains(b, "0.0.0.0/0") || !strings.Contains(b, "192.168.10.0/24\n") || !strings.Contains(b, "10.0.5.7/32\n") || strings.Count(b, "192.168.10.0/24") != 1 {
+		t.Fatalf("bump file: %q", b)
+	}
+	resp, _ = c.PostForm(srv.URL+"/https/networks/add", url.Values{"csrf": {csrf}, "networks": {"999.1.1.1/24"}})
+	if body := readBody(resp); !strings.Contains(body, "Invalid networks") {
+		t.Fatalf("bad network: %s", body)
+	}
+	c.PostForm(srv.URL+"/https/networks/remove", url.Values{"csrf": {csrf}, "network": {"10.0.5.7/32"}})
+	if b := bump(); strings.Contains(b, "10.0.5.7") {
+		t.Fatalf("remove: %q", b)
+	}
+	// HTTPS exceptions are edited on the same page
+	resp, _ = c.PostForm(srv.URL+"/domains/nobump/add", url.Values{"csrf": {csrf}, "domains": {"mybank.example"}})
+	if body := readBody(resp); resp.Request.URL.Path != "/https" || !strings.Contains(body, "mybank.example") {
+		t.Fatalf("nobump add should return to /https: %s", resp.Request.URL)
+	}
+}

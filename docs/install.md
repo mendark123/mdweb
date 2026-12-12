@@ -29,7 +29,8 @@ sudo ./scripts/install.sh
 The script:
 1. detects the distribution and installs **Docker Engine + Compose v2** from Docker's official repository, unless Docker is already installed. On EL it first removes `podman`, `buildah` and `runc`, which conflict with Docker;
 2. warns if port 53 is already in use on the server address;
-3. creates `.env` with **random passwords**, the server IP address, the local network and a sizing profile chosen from the RAM size. The file is readable only by root.
+3. opens the proxy port in firewalld or ufw, if one of them is active;
+4. creates `.env` with **random passwords**, the server IP address, the local network and a sizing profile chosen from the RAM size. The file is readable only by root.
 
 Options:
 
@@ -37,7 +38,10 @@ Options:
 |---|---|
 | `--profile small\|medium\|large` | force a sizing profile |
 | `--mgmt-ip IP` | address for the admin UI and the Technitium console (default: the server IP) |
+| `--mode proxy\|gateway` | explicit proxy only, or also transparent gateway (see section 4) |
+| `--lan-if IF`, `--wan-if IF` | interfaces for gateway mode with two network interfaces |
 | `--skip-docker` | do not install Docker (it is already installed in a different way) |
+| `--skip-firewall` | do not change firewalld/ufw |
 | `--force-env` | recreate `.env` (overwrites the existing one) |
 
 Check `.env` (at least `MDWEB_CA_ORG`, the company name shown in the CA certificate), then start:
@@ -61,6 +65,8 @@ vi .env          # passwords, IP addresses, networks, profile
 docker compose up -d --build
 ```
 
+Squid runs in the host network namespace, so allow TCP 3128 from the clients in the host firewall yourself (plus 3129/3130 and forwarding in gateway mode).
+
 Minimum settings in `.env`:
 
 | Variable | Value |
@@ -72,26 +78,46 @@ Minimum settings in `.env`:
 | `MDWEB_ADMIN_PASSWORD`, `MDWEB_DNS_ADMIN_PASSWORD` | long, different passwords |
 | `MDWEB_CA_ORG` | company name (shown in the CA certificate) |
 
-## 4. Distribution notes
+## 4. Transparent gateway mode (optional)
+
+To let clients use mdweb as their default gateway as well:
+
+```bash
+sudo ./scripts/install.sh --mode gateway                          # one network interface
+sudo ./scripts/install.sh --mode gateway --lan-if eth1 --wan-if eth0   # two interfaces
+sudo docker compose up -d --build
+```
+
+Then give one test client the mdweb address as **gateway and DNS server**, with no proxy configured. Check on the server:
+
+```bash
+sudo nft list table inet mdweb       # redirection rules
+docker compose logs gateway
+```
+
+On the client, `curl -I http://example.com` must go through mdweb (it appears under **Logs**), and a blocked domain must be blocked. For HTTPS, the client must trust the mdweb CA if its network is listed under **HTTPS inspection**. Otherwise HTTPS is filtered by server name only. Read [network-modes.md](network-modes.md) before using this in production (IPv6, single point of failure).
+
+## 5. Distribution notes
 
 **EL9 / EL10**
 - SELinux can stay in `enforcing` mode: mdweb uses only named Docker volumes, with no host directories mounted and no Docker socket access.
-- `firewalld` can keep its default settings: Docker opens the published ports itself.
+- `firewalld`: Docker opens the ports it publishes (DNS, admin UI) by itself. Squid runs in the host network, so the install script opens its port (3128, plus 3129/3130 and forwarding in gateway mode).
 
 **Debian / Ubuntu**
 - On Ubuntu, `systemd-resolved` listens on `127.0.0.53:53`. That does not conflict as long as `MDWEB_LISTEN_IP` is the server address and not `0.0.0.0` (the install script sets it correctly).
-- If `ufw` is active, note that Docker-published ports bypass `ufw` rules. Restrict access on the network firewall or with `MDWEB_LISTEN_IP` / `MDWEB_MGMT_IP`.
+- If `ufw` is active, note that Docker-published ports (DNS, admin UI) bypass `ufw` rules. Restrict access on the network firewall or with `MDWEB_LISTEN_IP` / `MDWEB_MGMT_IP`. The install script allows the Squid ports (and forwarding in gateway mode) in `ufw`.
 
-## 5. Ports
+## 6. Ports
 
 | Port | Purpose | Who needs access |
 |---|---|---|
 | 3128/tcp | proxy | LAN clients |
+| 3129, 3130/tcp | transparent proxy (gateway mode, redirected traffic only) | LAN clients |
 | 53/udp+tcp | DNS | LAN clients |
 | 8443/tcp | admin UI | administrators only |
 | 5380/tcp | Technitium console | administrators only |
 
-## 6. Network firewall
+## 7. Network firewall
 
 So that the proxy cannot be bypassed, on the network firewall:
 
@@ -102,7 +128,7 @@ So that the proxy cannot be bypassed, on the network firewall:
 
 Test without rules 1–3 first and add them once everything works.
 
-## 7. Tests
+## 8. Tests
 
 Replace `IP` with the server address.
 
@@ -150,7 +176,7 @@ curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://the.earth.li/~sgtatham/p
 
 **On a Windows client:** import `mdweb-ca.crt` into *Trusted Root Certification Authorities*, set the proxy to `IP:3128` and browse normally.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 ```bash
 docker compose logs squid        # configuration errors, reloads
@@ -159,11 +185,12 @@ docker compose exec squid cat /etc/squid/squid.conf
 docker compose logs icap-av      # SquidClamav path, clamd connection
 docker compose logs admin        # Technitium synchronization
 docker compose logs filter       # category download, policy reloads
+docker compose logs gateway      # transparent mode rules
 ```
 
 If the `icap-av` image fails to build, open an issue with the output of `docker compose build icap-av`. It is the part most sensitive to package versions.
 
-## 9. Full reset
+## 10. Full reset
 
 ```bash
 docker compose down -v   # also removes the volumes: CA, cache, settings

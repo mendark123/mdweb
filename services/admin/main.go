@@ -43,6 +43,7 @@ type config struct {
 	weakPass    bool
 	catalogPath string
 	filterLog   string
+	sslBump     bool
 }
 
 func env(k, def string) string {
@@ -66,6 +67,11 @@ func loadConfig() config {
 		certHosts: []string{os.Getenv("MDWEB_MGMT_IP"), os.Getenv("MDWEB_ADMIN_FQDN")},
 	}
 	c.catalogPath = env("MDWEB_CATALOG", "/var/lib/mdweb/lists/catalog.json")
+	switch strings.ToLower(env("MDWEB_SSL_BUMP", "true")) {
+	case "false", "0", "no", "off":
+	default:
+		c.sslBump = true
+	}
 	c.filterLog = env("MDWEB_FILTER_LOG", filepath.Join(c.logDir, "filter", "blocked.log"))
 	if c.adminPass == "" {
 		log.Fatal("MDWEB_ADMIN_PASSWORD is not set in .env")
@@ -193,7 +199,7 @@ func newApp(cfg config, store *Store) *app {
 	}
 	funcs["join"] = strings.Join
 	funcs["add"] = func(a, b int) int { return a + b }
-	for _, p := range []string{"login", "dashboard", "domains", "logs", "filter", "groups", "filterlog"} {
+	for _, p := range []string{"login", "dashboard", "domains", "logs", "filter", "groups", "filterlog", "https"} {
 		a.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(webFS, "web/layout.html", "web/"+p+".html"))
 	}
 	return a
@@ -222,6 +228,9 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /groups/remove", a.auth.Require(a.groupRemove))
 	mux.HandleFunc("POST /groups/move", a.auth.Require(a.groupMove))
 	mux.HandleFunc("GET /logs/filter", a.auth.Require(a.filterLogPage))
+	mux.HandleFunc("GET /https", a.auth.Require(a.httpsPage))
+	mux.HandleFunc("POST /https/networks/add", a.auth.Require(a.bumpNetAdd))
+	mux.HandleFunc("POST /https/networks/remove", a.auth.Require(a.bumpNetRemove))
 	return securityHeaders(mux)
 }
 
@@ -336,6 +345,10 @@ func listInfo(list string) (heading, desc string, ok bool) {
 
 func (a *app) domains(w http.ResponseWriter, r *http.Request, s *session) {
 	list := r.PathValue("list")
+	if list == "nobump" {
+		http.Redirect(w, r, "/https", http.StatusSeeOther)
+		return
+	}
 	heading, desc, ok := listInfo(list)
 	if !ok {
 		http.NotFound(w, r)
@@ -362,7 +375,7 @@ func (a *app) domainsAdd(w http.ResponseWriter, r *http.Request, s *session) {
 		return c == '\n' || c == '\r' || c == ',' || c == ' ' || c == '\t' || c == ';'
 	})
 	rejected, err := a.store.Add(list, raw)
-	back := "/domains/" + list
+	back := listPage(list)
 	switch {
 	case err != nil:
 		log.Printf("adding domains: %v", err)
@@ -383,11 +396,11 @@ func (a *app) domainsRemove(w http.ResponseWriter, r *http.Request, s *session) 
 	}
 	d := r.FormValue("domain")
 	if err := a.store.Remove(list, d); err != nil {
-		redirectMsg(w, r, "/domains/"+list, "err", "Error while saving: "+err.Error())
+		redirectMsg(w, r, listPage(list), "err", "Error while saving: "+err.Error())
 		return
 	}
 	log.Printf("%s: %s removed %s from %s", clientIP(r), s.user, d, list)
-	redirectMsg(w, r, "/domains/"+list, "ok", "Removed: "+d)
+	redirectMsg(w, r, listPage(list), "ok", "Removed: "+d)
 }
 
 type logsData struct {
@@ -417,4 +430,11 @@ func (a *app) caCert(w http.ResponseWriter, r *http.Request, s *session) {
 	w.Header().Set("Content-Type", "application/x-x509-ca-cert")
 	w.Header().Set("Content-Disposition", `attachment; filename="mdweb-ca.crt"`)
 	w.Write(b)
+}
+
+func listPage(list string) string {
+	if list == "nobump" {
+		return "/https"
+	}
+	return "/domains/" + list
 }

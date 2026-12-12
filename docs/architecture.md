@@ -16,6 +16,10 @@
                        └──────────────────────────────────────────────────────────────┘
 ```
 
+## Transparent gateway
+
+With `MDWEB_MODE=gateway`, the `gateway` container (host network, privileged) loads nftables rules that redirect TCP 80/443 from the clients to Squid's transparent ports (3129/3130) and DNS to Technitium. It also blocks QUIC and DNS over TLS, masquerades the traffic, and turns off ICMP redirects so that it works with a single interface. Details: [network-modes.md](network-modes.md).
+
 ## Request flow
 
 1. The client queries DNS (Technitium). If the domain is blocked, it gets a blocked answer (0.0.0.0 or NXDOMAIN, depending on the Technitium settings).
@@ -34,6 +38,8 @@
 
 ### Squid
 - Image built by the project (`services/squid`) with OpenSSL support for SSL-Bump.
+- Runs in the **host network namespace** and reaches the other services at fixed addresses on the internal Docker network (`MDWEB_DOCKER_NET`.53 DNS, .10 antivirus, .11 web filter, .20 admin).
+- HTTPS is decrypted only for the networks chosen under **HTTPS inspection**. For other clients, the server name from the TLS handshake (SNI) is checked against the blocked domains and, through the `mdweb-sni-check` helper and the filter's check API (port 1345), against the categories.
 - Authentication: Kerberos (`negotiate_kerberos_auth`) with LDAP as fallback; groups are read from AD.
 - `squid.conf` is generated from environment variables and the policy files written by `mdweb-admin`. Do not edit it by hand.
 - The container watches the policy files and reconfigures Squid on change, so `mdweb-admin` does not need access to the Docker socket.

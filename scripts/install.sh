@@ -5,14 +5,21 @@
 #   (EL9/EL10: AlmaLinux, Rocky, RHEL, Oracle Linux; Debian, Ubuntu and derivatives)
 # - checks that port 53 is free
 # - creates .env with random passwords and the detected IP address/network
+# - opens the proxy ports in firewalld/ufw (Squid runs in the host network)
 #
 # Usage: sudo ./scripts/install.sh [--profile small|medium|large] [--mgmt-ip IP]
-#                                  [--skip-docker] [--force-env]
+#                                  [--mode proxy|gateway] [--lan-if IF] [--wan-if IF]
+#                                  [--skip-docker] [--skip-firewall] [--force-env]
 set -eu
 
 PROFILE=""
 MGMT_IP=""
+MODE=proxy
+MODE_SET=0
+LAN_IF_OPT=""
+WAN_IF=""
 SKIP_DOCKER=0
+SKIP_FIREWALL=0
 FORCE_ENV=0
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -20,7 +27,7 @@ warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -28,7 +35,11 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --profile)     PROFILE=${2:-}; shift 2 ;;
     --mgmt-ip)     MGMT_IP=${2:-}; shift 2 ;;
+    --mode)        MODE=${2:-}; MODE_SET=1; shift 2 ;;
+    --lan-if)      LAN_IF_OPT=${2:-}; shift 2 ;;
+    --wan-if)      WAN_IF=${2:-}; shift 2 ;;
     --skip-docker) SKIP_DOCKER=1; shift ;;
+    --skip-firewall) SKIP_FIREWALL=1; shift ;;
     --force-env)   FORCE_ENV=1; shift ;;
     -h|--help)     usage 0 ;;
     *)             warn "unknown option: $1"; usage 1 ;;
@@ -36,6 +47,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$PROFILE" in ""|small|medium|large) ;; *) die "--profile must be small, medium or large" ;; esac
+case "$MODE" in proxy|gateway) ;; *) die "--mode must be proxy or gateway" ;; esac
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo $0)"
 
 REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -115,10 +127,20 @@ else
 fi
 
 # --- Network detection ---------------------------------------------------------
-# Primary IPv4 address and its interface (the route to the Internet).
+# Primary IPv4 address and its interface (the route to the Internet), or the
+# address of --lan-if when given (two-interface gateway: the client side).
 ROUTE=$(ip -4 route get 1.1.1.1 2>/dev/null | head -1 || true)
 HOST_IP=$(echo "$ROUTE" | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
 HOST_IF=$(echo "$ROUTE" | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
+if [ -n "$LAN_IF_OPT" ]; then
+  ip link show "$LAN_IF_OPT" >/dev/null 2>&1 || die "interface $LAN_IF_OPT not found"
+  HOST_IF=$LAN_IF_OPT
+  HOST_IP=$(ip -4 -o addr show dev "$HOST_IF" | awk '{split($4, a, "/"); print a[1]; exit}')
+fi
+if [ -n "$WAN_IF" ]; then
+  ip link show "$WAN_IF" >/dev/null 2>&1 || die "interface $WAN_IF not found"
+  [ -n "$LAN_IF_OPT" ] && [ "$LAN_IF_OPT" != "$WAN_IF" ] || die "with --wan-if, also give --lan-if (a different interface)"
+fi
 [ -n "$HOST_IP" ] || { warn "cannot detect the server IP address; using 0.0.0.0"; HOST_IP=0.0.0.0; }
 
 # Network address of the primary interface, e.g. 192.168.10.5/24 -> 192.168.10.0/24
@@ -158,9 +180,43 @@ fi
 ENV_FILE="$REPO_DIR/.env"
 random_pw() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
 
+set_env() { sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; }
+# $1 = 1 for a new .env: interfaces are always written. For an existing .env
+# they change only when --lan-if/--wan-if are given (or are still empty).
+set_mode_env() {
+  set_env MDWEB_MODE "$MODE"
+  CUR_LAN=$(sed -n 's/^MDWEB_LAN_IF=//p' "$ENV_FILE" | head -1)
+  if [ "$1" = 1 ] || [ -n "$LAN_IF_OPT" ] || [ -z "$CUR_LAN" ]; then
+    set_env MDWEB_LAN_IF "${HOST_IF:-eth0}"
+  else
+    HOST_IF=$CUR_LAN
+  fi
+  if [ "$1" = 1 ] || [ -n "$WAN_IF" ]; then
+    set_env MDWEB_WAN_IF "$WAN_IF"
+  else
+    WAN_IF=$(sed -n 's/^MDWEB_WAN_IF=//p' "$ENV_FILE" | head -1)
+  fi
+  # Addresses shown in the summary come from .env
+  HOST_IP=$(sed -n 's/^MDWEB_LISTEN_IP=//p' "$ENV_FILE" | head -1)
+  MGMT_IP=$(sed -n 's/^MDWEB_MGMT_IP=//p' "$ENV_FILE" | head -1)
+  ALLOWED_NETS=$(sed -n 's/^MDWEB_ALLOWED_NETS=//p' "$ENV_FILE" | head -1)
+}
+
 if [ -f "$ENV_FILE" ] && [ "$FORCE_ENV" -eq 0 ]; then
-  info ".env already exists, leaving it unchanged (use --force-env to recreate it)"
   ADMIN_PW=""
+  if [ "$MODE_SET" -eq 1 ]; then
+    for k in MDWEB_LAN_IF MDWEB_WAN_IF; do grep -q "^$k=" "$ENV_FILE" || echo "$k=" >> "$ENV_FILE"; done
+    set_mode_env 0
+    info ".env already exists: only the mode settings were updated (mode: $MODE)"
+  else
+    info ".env already exists, leaving it unchanged (use --force-env to recreate it)"
+    MODE=$(sed -n 's/^MDWEB_MODE=//p' "$ENV_FILE" | head -1)
+    MODE=${MODE:-proxy}
+    for k in LISTEN_IP:HOST_IP MGMT_IP:MGMT_IP ALLOWED_NETS:ALLOWED_NETS LAN_IF:HOST_IF WAN_IF:WAN_IF; do
+      v=$(sed -n "s/^MDWEB_${k%%:*}=//p" "$ENV_FILE" | head -1)
+      [ -z "$v" ] || eval "${k#*:}=\$v"
+    done
+  fi
 else
   if [ -z "$PROFILE" ]; then
     MEM_MB=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
@@ -173,7 +229,6 @@ else
   ADMIN_PW=$(random_pw)
   DNS_PW=$(random_pw)
   cp "$REPO_DIR/.env.example" "$ENV_FILE"
-  set_env() { sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; }
   set_env MDWEB_PROFILE "$PROFILE"
   set_env MDWEB_LISTEN_IP "$HOST_IP"
   set_env MDWEB_MGMT_IP "$MGMT_IP"
@@ -181,8 +236,55 @@ else
   set_env MDWEB_SQUID_SHM "$SHM"
   set_env MDWEB_ADMIN_PASSWORD "$ADMIN_PW"
   set_env MDWEB_DNS_ADMIN_PASSWORD "$DNS_PW"
+  set_mode_env 1
   chmod 0600 "$ENV_FILE"
   info "Created $ENV_FILE"
+fi
+
+# --- Host firewall -------------------------------------------------------------
+# Squid runs in the host network namespace, so the host firewall applies to it
+# (ports published by Docker, such as DNS and the admin UI, are opened by Docker).
+PROXY_PORT=$(sed -n 's/^MDWEB_PROXY_PORT=//p' "$ENV_FILE" | head -1)
+PROXY_PORT=${PROXY_PORT:-3128}
+PORTS="$PROXY_PORT"
+[ "$MODE" != gateway ] || PORTS="$PORTS 3129 3130"
+FW_IF=${HOST_IF:-}
+
+if [ "$SKIP_FIREWALL" -eq 1 ]; then
+  info "Skipping the host firewall (--skip-firewall). Allow TCP $PORTS from the clients yourself."
+elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+  ZONE=""
+  [ -z "$FW_IF" ] || ZONE=$(firewall-cmd --get-zone-of-interface="$FW_IF" 2>/dev/null || true)
+  [ -n "$ZONE" ] || ZONE=$(firewall-cmd --get-default-zone)
+  info "firewalld: opening TCP $PORTS in zone '$ZONE'"
+  for p in $PORTS; do firewall-cmd -q --permanent --zone="$ZONE" --add-port="$p/tcp"; done
+  if [ "$MODE" = gateway ]; then
+    # Forwarding between clients and the router on the same interface (one NIC)
+    firewall-cmd -q --permanent --zone="$ZONE" --add-forward 2>/dev/null \
+      || warn "this firewalld version has no --add-forward; allow forwarding in zone $ZONE yourself"
+    if [ -n "$WAN_IF" ]; then
+      WZONE=$(firewall-cmd --get-zone-of-interface="$WAN_IF" 2>/dev/null || firewall-cmd --get-default-zone)
+      if [ "$WZONE" != "$ZONE" ]; then
+        info "firewalld: allowing forwarding from zone '$ZONE' to zone '$WZONE' (policy mdweb-forward)"
+        firewall-cmd -q --permanent --new-policy=mdweb-forward 2>/dev/null || true
+        firewall-cmd -q --permanent --policy=mdweb-forward --add-ingress-zone="$ZONE" 2>/dev/null || true
+        firewall-cmd -q --permanent --policy=mdweb-forward --add-egress-zone="$WZONE" 2>/dev/null || true
+        firewall-cmd -q --permanent --policy=mdweb-forward --set-target=ACCEPT
+      fi
+    fi
+  fi
+  firewall-cmd -q --reload
+elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  info "ufw: allowing TCP $PORTS${FW_IF:+ on $FW_IF}"
+  for p in $PORTS; do
+    if [ -n "$FW_IF" ]; then ufw allow in on "$FW_IF" to any port "$p" proto tcp >/dev/null; else ufw allow "$p/tcp" >/dev/null; fi
+  done
+  if [ "$MODE" = gateway ]; then
+    info "ufw: allowing forwarded traffic from the clients${FW_IF:+ on $FW_IF}"
+    if [ -n "$FW_IF" ]; then ufw route allow in on "$FW_IF" >/dev/null; else ufw default allow routed >/dev/null; fi
+  fi
+else
+  info "No active firewalld or ufw found: nothing to open on the host firewall"
 fi
 
 # --- SELinux note --------------------------------------------------------------
@@ -205,9 +307,21 @@ cat <<EOF
                     (also stored in .env, readable only by root)
 EOF
 fi
+if [ "$MODE" = gateway ]; then
+if [ -n "$WAN_IF" ]; then IFDESC="LAN $HOST_IF, WAN $WAN_IF"; else IFDESC="one interface: $HOST_IF"; fi
+cat <<EOF
+  Mode:             explicit proxy + transparent gateway ($IFDESC)
+                    Clients can use $HOST_IP as default gateway and DNS server
+                    (set it in DHCP). See docs/network-modes.md.
+EOF
+else
+cat <<EOF
+  Mode:             explicit proxy (configure browsers with $HOST_IP:$PROXY_PORT)
+EOF
+fi
 cat <<EOF
 
-Review $ENV_FILE (company name for the CA, Active Directory, etc.), then start:
+Review $ENV_FILE (company name for the CA, time zone, Active Directory, etc.), then start:
 
   cd $REPO_DIR
   docker compose up -d --build

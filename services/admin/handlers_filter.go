@@ -188,6 +188,67 @@ func (a *app) groupMove(w http.ResponseWriter, r *http.Request, s *session) {
 	http.Redirect(w, r, "/groups", http.StatusSeeOther)
 }
 
+// --- HTTPS inspection ----------------------------------------------------------------------
+
+type httpsPageData struct {
+	Networks   []string
+	Exceptions []string
+	SSLBump    bool
+}
+
+func (a *app) httpsPage(w http.ResponseWriter, r *http.Request, s *session) {
+	p := a.store.Snapshot()
+	a.renderNav(w, r, s, "https", "https", "HTTPS inspection", httpsPageData{
+		Networks: p.BumpNets, Exceptions: p.NoBump, SSLBump: a.cfg.sslBump,
+	})
+}
+
+func (a *app) bumpNetAdd(w http.ResponseWriter, r *http.Request, s *session) {
+	raw, _ := cleanList(r.FormValue("networks"), func(string) bool { return true }, nil)
+	nets := a.store.Snapshot().BumpNets
+	var bad []string
+	for _, n := range raw {
+		c, ok := normalizeNetwork(n)
+		if !ok {
+			bad = append(bad, n)
+			continue
+		}
+		dup := false
+		for _, e := range nets {
+			dup = dup || e == c
+		}
+		if !dup {
+			nets = append(nets, c)
+		}
+	}
+	if len(bad) > 0 {
+		redirectMsg(w, r, "/https", "err", "Not added. Invalid networks: "+strings.Join(bad, ", "))
+		return
+	}
+	if err := a.store.SetBumpNets(nets); err != nil {
+		redirectMsg(w, r, "/https", "err", "Error while saving: "+err.Error())
+		return
+	}
+	log.Printf("%s: %s set the HTTPS decryption networks to %v", clientIP(r), s.user, nets)
+	redirectMsg(w, r, "/https", "ok", "Saved. The proxy applies the change within a few seconds.")
+}
+
+func (a *app) bumpNetRemove(w http.ResponseWriter, r *http.Request, s *session) {
+	n := r.FormValue("network")
+	var out []string
+	for _, e := range a.store.Snapshot().BumpNets {
+		if e != n {
+			out = append(out, e)
+		}
+	}
+	if err := a.store.SetBumpNets(out); err != nil {
+		redirectMsg(w, r, "/https", "err", "Error while saving: "+err.Error())
+		return
+	}
+	log.Printf("%s: %s removed %s from the HTTPS decryption networks", clientIP(r), s.user, n)
+	redirectMsg(w, r, "/https", "ok", "Removed: "+n)
+}
+
 // --- Filter block log --------------------------------------------------------------------
 
 type filterLogData struct {

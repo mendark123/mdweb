@@ -24,6 +24,7 @@ import (
 
 type config struct {
 	listen      string
+	httpListen  string
 	policyPath  string
 	listsDir    string
 	logPath     string
@@ -44,6 +45,7 @@ func env(k, def string) string {
 func loadConfig() config {
 	c := config{
 		listen:      env("MDWEB_FILTER_LISTEN", ":1344"),
+		httpListen:  env("MDWEB_FILTER_HTTP_LISTEN", ":1345"),
 		policyPath:  env("MDWEB_FILTER_POLICY", "/etc/mdweb/filter/policy.json"),
 		listsDir:    env("MDWEB_LISTS_DIR", "/var/lib/mdweb/lists"),
 		logPath:     env("MDWEB_FILTER_LOG", "/var/log/mdweb/filter/blocked.log"),
@@ -386,9 +388,45 @@ func main() {
 		log.Fatal(err)
 	}
 	go func() { <-ctx.Done(); ln.Close() }()
+	hs := &http.Server{Addr: cfg.httpListen, Handler: f.checkAPI(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("check API: %v", err)
+		}
+	}()
+	go func() { <-ctx.Done(); hs.Close() }()
+	log.Printf("check API listening on %s (used by Squid for HTTPS that is not decrypted)", cfg.httpListen)
 	log.Printf("ICAP server listening on %s (services: reqmod, respmod; timezone %s)", cfg.listen, cfg.timezone)
 	srv := &Server{Handler: f, MaxConnections: cfg.maxConns}
 	if err := srv.Serve(ln); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// checkAPI answers GET /v1/check?host=&client=&user= for the Squid SNI helper:
+// HTTPS that is not decrypted only reveals the server name, so it is checked
+// against the same policy (groups, allowed sites, categories, schedules).
+func (f *filter) checkAPI() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/check", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		host := normalizeHost(q.Get("host"))
+		st := f.state.Load()
+		resp := map[string]any{"block": false}
+		if st != nil && host != "" && host != "-" {
+			req := Request{Method: "CONNECT", Host: host, ClientIP: net.ParseIP(q.Get("client")), User: q.Get("user"), Time: time.Now()}
+			if req.User == "-" {
+				req.User = ""
+			}
+			d := st.policy.CheckRequest(req, st.cats)
+			if d.Block {
+				f.logBlock(req, d, "https://"+host+"/")
+				resp = map[string]any{"block": true, "reason": d.Reason, "kind": d.Kind, "category": d.Category}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	return mux
 }

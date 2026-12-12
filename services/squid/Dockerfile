@@ -1,4 +1,12 @@
 # mdweb-squid: Squid with OpenSSL (SSL-Bump), configured from environment variables
+
+# ---- build: SNI check helper (Go, no external dependencies) --------------------
+FROM golang:1.24-alpine AS helper
+WORKDIR /src
+COPY helper/go.mod helper/main.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mdweb-sni-check .
+
+# ---- runtime ---------------------------------------------------------------
 FROM debian:trixie-slim
 
 RUN apt-get update \
@@ -16,7 +24,8 @@ RUN set -e; mkdir -p /etc/squid/mdweb-errors; \
 COPY errors/ /etc/squid/mdweb-errors/
 COPY defaults/ /opt/mdweb/defaults/
 COPY gen-squid-conf.sh entrypoint.sh /opt/mdweb/
-RUN chmod 0755 /opt/mdweb/*.sh
+COPY --from=helper /out/mdweb-sni-check /opt/mdweb/mdweb-sni-check
+RUN chmod 0755 /opt/mdweb/*.sh /opt/mdweb/mdweb-sni-check
 
-EXPOSE 3128
+EXPOSE 3128 3129 3130
 ENTRYPOINT ["/opt/mdweb/entrypoint.sh"]

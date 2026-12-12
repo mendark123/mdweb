@@ -37,10 +37,14 @@
 - [ ] HTML analysis with weighted phrases
 - [ ] Enforced Safe Search (Google, Bing, YouTube restricted mode)
 
-## Stage 5: gateway mode (two network interfaces)
-- [ ] `gateway` container: nftables, NAT, DNS/HTTP/HTTPS redirect, DoH/DoT blocking
-- [ ] Squid in `intercept` mode and transparent SSL-Bump
+## Stage 5: transparent gateway mode (one or two network interfaces) (written, testing on a server)
+- [x] Explicit proxy and transparent mode at the same time
+- [x] `gateway` container: nftables, NAT, DNS/HTTP/HTTPS redirect, QUIC and DoT blocking, no ICMP redirects, DOCKER-USER rules, self-healing, cleanup
+- [x] Squid in the host network namespace, `intercept` ports and transparent SSL-Bump
+- [x] HTTPS decryption per network; server name (SNI) filtering with categories for the other clients
+- [x] Installer: `--mode gateway`, `--lan-if`, `--wan-if`, firewalld/ufw
 - [ ] Captive portal with AD login
+- [ ] IPv6 in transparent mode
 
 ## Stage 6: production
 - [ ] Reports and alerting

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -535,5 +537,36 @@ func TestLoadNestedArchive(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("catalog = %+v", catalog.Categories)
+	}
+}
+
+func TestCheckAPI(t *testing.T) {
+	s := startServer(t, &PolicyFile{
+		Groups:   []Group{{Name: "IT", Networks: []string{"10.0.5.0/24"}, Policy: "unrestricted"}},
+		Policies: map[string]*PolicySpec{"default": {BlockCategories: []string{"social_networks"}}, "unrestricted": {Unrestricted: true}},
+	}, map[string]string{"blacklists/social_networks/domains": "facebook.com\n"})
+	api := httptest.NewServer(s.f.checkAPI())
+	defer api.Close()
+	get := func(q string) map[string]any {
+		resp, err := http.Get(api.URL + "/v1/check?" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var m map[string]any
+		json.NewDecoder(resp.Body).Decode(&m)
+		return m
+	}
+	if m := get("host=www.facebook.com&client=192.168.1.10&user=-"); m["block"] != true || m["category"] != "social_networks" {
+		t.Fatalf("expected block: %v", m)
+	}
+	if m := get("host=www.facebook.com&client=10.0.5.9"); m["block"] != false {
+		t.Fatalf("IT group is unrestricted: %v", m)
+	}
+	if m := get("host=-&client=192.168.1.10"); m["block"] != false {
+		t.Fatalf("no SNI must be allowed: %v", m)
+	}
+	if m := get("host=example.com&client=192.168.1.10"); m["block"] != false {
+		t.Fatalf("clean site: %v", m)
 	}
 }

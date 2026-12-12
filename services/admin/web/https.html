@@ -1,0 +1,47 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<h1>HTTPS inspection</h1>
+{{if not .SSLBump}}<div class="msg warn">HTTPS decryption is turned off for everyone (<code>MDWEB_SSL_BUMP=false</code> in <code>.env</code>). HTTPS is filtered by server name only; the settings below take effect once it is turned on.</div>{{end}}
+
+<section class="card">
+  <h2>Decrypted networks</h2>
+  <p class="muted">HTTPS is decrypted, scanned by the antivirus and fully filtered only for clients in these networks. They must trust the mdweb CA certificate (download it from the <a href="/">Dashboard</a>; for domain computers, deploy it with a GPO). Clients outside these networks, for example phones or a guest Wi-Fi, are filtered by server name only: blocked sites and categories still apply, but there is no antivirus or file type check on HTTPS, and a blocked site shows as a failed connection instead of the block page.</p>
+  <table>
+    <tbody>
+    {{range .Networks}}
+      <tr><td><code>{{.}}</code></td>
+        <td class="right"><form method="post" action="/https/networks/remove">
+          <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="network" value="{{.}}">
+          <button type="submit" class="small danger">Remove</button></form></td></tr>
+    {{else}}<tr><td><strong>All clients</strong> <span class="muted">(the list is empty)</span></td></tr>{{end}}
+    </tbody>
+  </table>
+  <form method="post" action="/https/networks/add">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Add networks or IP addresses <textarea name="networks" rows="2" placeholder="192.168.10.0/24 10.0.5.0/24"></textarea></label>
+    <button type="submit">Add</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Exceptions ({{len .Exceptions}})</h2>
+  <p class="muted">These domains are never decrypted, for any client: banking, health, public institutions and applications with pinned certificates. The antivirus and the content filter cannot analyze them.</p>
+  <form method="post" action="/domains/nobump/add">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <textarea name="domains" rows="3" placeholder="mybank.com&#10;tax-office.gov&#10;(one per line or comma separated)"></textarea>
+    <button type="submit">Add</button>
+  </form>
+  <table>
+    <tbody>
+    {{range .Exceptions}}
+      <tr><td><code>{{.}}</code> <span class="muted">and subdomains</span></td>
+        <td class="right"><form method="post" action="/domains/nobump/remove">
+          <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="domain" value="{{.}}">
+          <button type="submit" class="small danger">Remove</button></form></td></tr>
+    {{else}}<tr><td class="muted">No exceptions.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+{{end}}

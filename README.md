@@ -2,7 +2,7 @@
 
 **Open source secure web gateway**: content filtering, ICAP antivirus scanning and DNS filtering, managed from a single web interface.
 
-> Status: **stages 1–2, not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, and an admin UI. See the [roadmap](docs/roadmap.md).
+> Status: **stages 1, 2 and 5, not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, transparent gateway mode, and an admin UI. See the [roadmap](docs/roadmap.md).
 
 ## What it does
 
@@ -19,8 +19,9 @@ Details in [docs/architecture.md](docs/architecture.md).
 
 ## Deployment modes
 
-- **Explicit proxy, one network interface** (default): the server is a regular host on the network and browsers use the proxy via GPO, PAC or WPAD. Kerberos authentication against AD works natively.
-- **Transparent gateway, two network interfaces** (optional, can be enabled later): the server sits between LAN and WAN and DNS and web traffic is redirected to it. Users are identified by IP address or through an AD login page.
+- **Explicit proxy** (always on): browsers use the proxy via GPO, PAC or WPAD. Kerberos authentication against AD works natively (stage 3).
+- **Transparent gateway** (optional, `MDWEB_MODE=gateway`): clients may also use mdweb as their default gateway, with **one network interface** (next to the existing router) or **two** (between LAN and WAN). Web and DNS traffic is redirected to the filter; QUIC and DNS over TLS are blocked.
+- **HTTPS decryption per network:** clients that trust the mdweb CA are fully inspected; the others (phones, guests) are filtered by server name.
 
 The trade-offs are explained in [docs/network-modes.md](docs/network-modes.md).
 
