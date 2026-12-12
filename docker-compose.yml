@@ -1,6 +1,6 @@
-# mdweb: gateway web open source
-# Pornire: cp .env.example .env && docker compose up -d --build
-# Mod gateway (2 plăci de rețea, etapa 5): docker compose --profile gateway up -d
+# mdweb: open source secure web gateway
+# Start: ./scripts/install.sh && docker compose up -d --build
+# Gateway mode (two network interfaces, stage 5): docker compose --profile gateway up -d
 
 name: mdweb
 
@@ -11,7 +11,7 @@ x-profile-env: &profile-env
 
 services:
   # --- DNS filtering -------------------------------------------------------
-  # Variabilele DNS_SERVER_* sunt citite doar la prima pornire (când volumul e gol).
+  # DNS_SERVER_* variables are read only on first start (when the volume is empty).
   dns:
     image: technitium/dns-server:latest
     container_name: mdweb-dns
@@ -19,7 +19,7 @@ services:
     hostname: dns
     environment:
       DNS_SERVER_DOMAIN: ${MDWEB_DNS_DOMAIN:-mdweb.local}
-      DNS_SERVER_ADMIN_PASSWORD: ${MDWEB_DNS_ADMIN_PASSWORD:?Setează MDWEB_DNS_ADMIN_PASSWORD în .env}
+      DNS_SERVER_ADMIN_PASSWORD: ${MDWEB_DNS_ADMIN_PASSWORD:?Set MDWEB_DNS_ADMIN_PASSWORD in .env}
       DNS_SERVER_FORWARDERS: ${MDWEB_DNS_FORWARDERS:-1.1.1.1,9.9.9.9}
       DNS_SERVER_RECURSION: AllowOnlyForPrivateNetworks
       DNS_SERVER_ENABLE_BLOCKING: "true"
@@ -27,7 +27,7 @@ services:
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/udp"
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/tcp"
-      - "${MDWEB_MGMT_IP:-127.0.0.1}:5380:5380/tcp"   # consola Technitium (doar management)
+      - "${MDWEB_MGMT_IP:-127.0.0.1}:5380:5380/tcp"   # Technitium console (management only)
     volumes:
       - dns-config:/etc/dns
     networks: [mdweb]
@@ -51,7 +51,7 @@ services:
       - logs:/var/log/mdweb
     networks: [mdweb]
 
-  # --- Filtrul de conținut (ICAP, Go): etapa 2 ------------------------------
+  # --- Content filter (ICAP, Go): stage 2 -----------------------------------
   filter:
     <<: *profile-env
     build: ./services/filter
@@ -66,11 +66,11 @@ services:
   # --- Proxy ---------------------------------------------------------------
   squid:
     <<: *profile-env
-    build: ./services/squid            # Squid cu SSL-Bump
+    build: ./services/squid            # Squid with SSL-Bump
     container_name: mdweb-squid
     restart: unless-stopped
     depends_on: [dns, icap-av, admin]
-    shm_size: ${MDWEB_SQUID_SHM:-2g}   # memorie partajată pentru workerii SMP și cache_mem
+    shm_size: ${MDWEB_SQUID_SHM:-2g}   # shared memory for SMP workers and cache_mem
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:${MDWEB_PROXY_PORT:-3128}:3128/tcp"
     volumes:
@@ -81,7 +81,7 @@ services:
       - logs:/var/log/mdweb
     networks: [mdweb]
 
-  # --- Administrare --------------------------------------------------------
+  # --- Management -----------------------------------------------------------
   admin:
     <<: *profile-env
     build: ./services/admin            # mdweb-admin
@@ -98,7 +98,7 @@ services:
       - logs:/var/log/mdweb:ro
     networks: [mdweb]
 
-  # --- Mod gateway (2 plăci de rețea): etapa 5 ------------------------------
+  # --- Gateway mode (two network interfaces): stage 5 -----------------------
   gateway:
     <<: *profile-env
     build: ./services/gateway

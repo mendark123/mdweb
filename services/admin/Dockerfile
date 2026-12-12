@@ -1,4 +1,4 @@
-# mdweb-admin: interfața web de administrare (Go, fără dependențe externe)
+# mdweb-admin: web management UI (Go, no external dependencies)
 FROM golang:1.24-alpine AS build
 WORKDIR /src
 COPY go.mod ./

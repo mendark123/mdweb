@@ -1,5 +1,5 @@
 # icap-av
 
-Serviciul antivirus ICAP (etapa 1): `c-icap` + `SquidClamav`, conectat la `clamd` din containerul `clamav`.
+The ICAP antivirus service: `c-icap` + `SquidClamav` (built from source), connected to `clamd` in the `clamav` container.
 
-Dimensionarea (`CICAP_*`, `AV_MAX_SCAN_SIZE_MB`) vine din profilul ales în `config/profiles/`.
+Sizing (`CICAP_*`, `AV_MAX_SCAN_SIZE_MB`) comes from the profile selected in `config/profiles/`.

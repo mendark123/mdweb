@@ -1,8 +1,8 @@
 # filter (mdweb-filter)
 
-Serverul ICAP propriu pentru filtrarea de conținut, scris în Go (etapa 2).
+The project's own ICAP server for content filtering, written in Go (stage 2).
 
-- REQMOD: URL, categorie, grup utilizator, reguli orare
-- RESPMOD: tip MIME și extensie, analiza HTML (etapa 4)
+- REQMOD: URL, category, user group, time-based rules
+- RESPMOD: MIME type and extension, HTML analysis (stage 4)
 
-Stateless: citește politicile din `/etc/mdweb/filter/` și se poate replica pentru încărcări mari.
+Stateless: reads its policies from `/etc/mdweb/filter/` and can be replicated under heavy load.

@@ -1,2 +1,2 @@
-# Listă implicită (goală). Lista reală este generată de mdweb-admin.
+# Default (empty) list. The real list is written by mdweb-admin.
 .invalid

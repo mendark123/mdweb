@@ -1,9 +1,9 @@
 # gateway
 
-Containerul pentru modul cu două plăci de rețea (etapa 5). Pornește doar cu `docker compose --profile gateway up -d` și rulează în rețeaua host-ului, cu `NET_ADMIN`.
+The container for two-network-interface mode (stage 5). It starts only with `docker compose --profile gateway up -d` and runs in the host network namespace with `NET_ADMIN`.
 
-- activează rutarea și NAT între `MDWEB_LAN_IF` și `MDWEB_WAN_IF`
-- redirecționează portul 53 către DNS și porturile 80/443 către Squid (transparent)
-- blochează DoH/DoT cunoscute
+- enables routing and NAT between `MDWEB_LAN_IF` and `MDWEB_WAN_IF`
+- redirects port 53 to DNS and ports 80/443 to Squid (transparent)
+- blocks known DoH/DoT endpoints
 
-În acest mod, Squid trebuie să vadă adresa de destinație originală, deci va rula tot în rețeaua host-ului (detaliile vin în etapa 5).
+In this mode Squid must see the original destination address, so it will also run in the host network namespace (details in stage 5).

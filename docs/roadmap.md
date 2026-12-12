@@ -1,44 +1,46 @@
-# Plan de dezvoltare
+# Roadmap
 
-## Etapa 0: schelet ✅
-- [x] Structura proiectului, licența GPL-3.0, documentația
-- [x] `docker-compose.yml` cu toate serviciile declarate
-- [x] Profiluri de dimensionare (`small`, `medium`, `large`)
+## Stage 0: skeleton ✅
+- [x] Project layout, GPL-3.0 license, documentation
+- [x] `docker-compose.yml` with all services declared
+- [x] Sizing profiles (`small`, `medium`, `large`)
 
-## Etapa 1: MVP (scrisă, în testare pe server)
-- [x] Imagine Squid cu SSL-Bump, generare CA internă, peek-and-splice, liste de excepții
-- [x] Reîncărcare automată a Squid la schimbarea politicilor (fără acces la socket-ul Docker)
-- [x] Imagine c-icap + SquidClamav, legată de `clamd`
-- [x] Lanț ICAP configurabil: ClamAV + antivirus comercial opțional
-- [x] Technitium cu liste de blocare implicite (malware, reclame) și sincronizare prin API
-- [x] `mdweb-admin` minim: login local, domenii blocate, excepții HTTPS, loguri, descărcare CA
-- [x] Pagină de blocare în proxy
-- [ ] Test complet pe AlmaLinux 10
-- [ ] Pagină de blocare și pentru DNS (azi DNS-ul răspunde cu 0.0.0.0/NXDOMAIN)
-- [ ] Pagină de virus detectat în română
+## Stage 1: MVP (written, testing on a server)
+- [x] Squid image with SSL-Bump, internal CA generation, peek-and-splice, exception list
+- [x] Automatic Squid reconfiguration when policies change (no Docker socket access)
+- [x] c-icap + SquidClamav image, connected to `clamd`
+- [x] Configurable ICAP chain: ClamAV + optional commercial antivirus
+- [x] Technitium with default block lists (malware, ads) and API synchronization
+- [x] Minimal `mdweb-admin`: local login, blocked domains, HTTPS exceptions, logs, CA download
+- [x] Proxy block page
+- [x] Install script for EL9, EL10, Debian and Ubuntu
+- [ ] Full test on a live server
+- [ ] Block page for DNS as well (today DNS returns a blocked answer: 0.0.0.0 or NXDOMAIN)
+- [ ] Custom "virus found" page
 
-## Etapa 2: filtrul de conținut (`mdweb-filter`)
-- [ ] Server ICAP în Go (REQMOD/RESPMOD, preview, 204)
-- [ ] Categorii URL (UT1 Toulouse) și liste proprii
-- [ ] Blocare pe tip MIME și extensie
-- [ ] Politici pe grupuri și reguli orare
+## Stage 2: content filter (`mdweb-filter`)
+- [ ] ICAP server in Go (REQMOD/RESPMOD, preview, 204)
+- [ ] URL categories (UT1 Toulouse) and custom lists
+- [ ] Blocking by MIME type and file extension
+- [ ] Group policies and time-based rules
 
-## Etapa 3: Active Directory
-- [ ] Kerberos în Squid (keytab, `negotiate_kerberos_auth`), LDAP ca rezervă
-- [ ] Grupuri AD în politici
-- [ ] Login AD pentru administratori, cu roluri
+## Stage 3: Active Directory
+- [ ] Kerberos in Squid (keytab, `negotiate_kerberos_auth`), LDAP as fallback
+- [ ] AD groups in policies
+- [ ] AD login for administrators, with roles
 
-## Etapa 4: analiza conținutului
-- [ ] Analiza HTML cu scor pe cuvinte și fraze
-- [ ] Safe Search forțat (Google, Bing, YouTube restricționat)
+## Stage 4: content analysis
+- [ ] HTML analysis with weighted phrases
+- [ ] Enforced Safe Search (Google, Bing, YouTube restricted mode)
 
-## Etapa 5: mod gateway (2 plăci de rețea)
-- [ ] Container `gateway`: nftables, NAT, redirect DNS/HTTP/HTTPS, blocare DoH/DoT
-- [ ] Squid în mod `intercept` și SSL-Bump transparent
-- [ ] Captive portal cu login AD
+## Stage 5: gateway mode (two network interfaces)
+- [ ] `gateway` container: nftables, NAT, DNS/HTTP/HTTPS redirect, DoH/DoT blocking
+- [ ] Squid in `intercept` mode and transparent SSL-Bump
+- [ ] Captive portal with AD login
 
-## Etapa 6: producție
-- [ ] Rapoarte și alertare
-- [ ] Antivirus comercial în lanțul ICAP, configurabil din interfață
-- [ ] Backup și restaurare a configurației
-- [ ] Mai multe noduri (high availability), testare pentru ~1000 de utilizatori
+## Stage 6: production
+- [ ] Reports and alerting
+- [ ] Commercial antivirus in the ICAP chain, configurable from the UI
+- [ ] Configuration backup and restore
+- [ ] Multiple nodes (high availability), load testing for ~1000 users
+- [ ] Web UI translations

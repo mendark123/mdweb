@@ -1,22 +1,22 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Loguri proxy</h1>
+<h1>Proxy logs</h1>
 <form method="get" action="/logs" class="filters">
-  <input name="q" value="{{.Query}}" placeholder="Caută după IP, utilizator sau URL">
-  <label class="inline"><input type="checkbox" name="blocked" value="1" {{if .OnlyBlocked}}checked{{end}}> doar blocate</label>
-  <button type="submit">Filtrează</button>
+  <input name="q" value="{{.Query}}" placeholder="Search by IP, user or URL">
+  <label class="inline"><input type="checkbox" name="blocked" value="1" {{if .OnlyBlocked}}checked{{end}}> blocked only</label>
+  <button type="submit">Filter</button>
 </form>
 {{if .Err}}<p class="muted">{{.Err}}</p>{{else}}
 <section class="card">
   <table>
-    <thead><tr><th>Ora</th><th>Client</th><th>Utilizator</th><th>Metodă</th><th>Rezultat</th><th>Octeți</th><th>URL</th></tr></thead>
+    <thead><tr><th>Time</th><th>Client</th><th>User</th><th>Method</th><th>Result</th><th>Bytes</th><th>URL</th></tr></thead>
     <tbody>
     {{range .Entries}}
       <tr {{if .Blocked}}class="blocked"{{end}}><td>{{fmtTime .Time}}</td><td>{{.Client}}</td><td>{{.User}}</td><td>{{.Method}}</td><td>{{.Result}}</td><td>{{.Bytes}}</td><td class="url">{{.URL}}</td></tr>
-    {{else}}<tr><td colspan="7" class="muted">Nicio intrare.</td></tr>{{end}}
+    {{else}}<tr><td colspan="7" class="muted">No entries.</td></tr>{{end}}
     </tbody>
   </table>
-  <p class="muted">Se afișează cel mult 500 de intrări, cele mai noi primele.</p>
+  <p class="muted">Showing at most 500 entries, newest first.</p>
 </section>
 {{end}}
 {{end}}

@@ -1,6 +1,6 @@
-# mdweb-icap-av: c-icap + SquidClamav (antivirus ICAP, legat de clamd)
+# mdweb-icap-av: c-icap + SquidClamav (ICAP antivirus, connected to clamd)
 
-# ---- build: compilează SquidClamav pentru c-icap-ul din Debian ----------------
+# ---- build: compile SquidClamav against Debian's c-icap -----------------------
 FROM debian:trixie-slim AS build
 ARG SQUIDCLAMAV_VERSION=7.5
 RUN apt-get update \
@@ -9,12 +9,12 @@ RUN apt-get update \
       c-icap libicapapi-dev \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-# Eticheta poate fi "v7.5" sau "7.5": le încercăm pe amândouă.
+# The tag may be "v7.5" or "7.5": try both.
 RUN set -e; ok=""; \
     for t in "v${SQUIDCLAMAV_VERSION}" "${SQUIDCLAMAV_VERSION}"; do \
       if curl -fsSL "https://github.com/darold/squidclamav/archive/refs/tags/${t}.tar.gz" -o src.tgz; then ok=1; break; fi; \
     done; \
-    [ -n "$ok" ] || { echo "Nu pot descărca SquidClamav ${SQUIDCLAMAV_VERSION}"; exit 1; }; \
+    [ -n "$ok" ] || { echo "Cannot download SquidClamav ${SQUIDCLAMAV_VERSION}"; exit 1; }; \
     tar xzf src.tgz --strip-components=1; \
     [ -x ./configure ] || autoreconf -fi; \
     ./configure; make -j"$(nproc)"; make install; \
@@ -26,7 +26,7 @@ RUN set -e; ok=""; \
     [ -z "$tpl" ] || cp -a "$tpl" /out/templates/; \
     conf=$(find / -xdev -name squidclamav.conf -not -path '/src/*' 2>/dev/null | head -1); \
     echo "${conf:-/etc/c-icap/squidclamav.conf}" > /out/squidclamav-conf-path; \
-    echo "SquidClamav: $so | template: ${tpl:-lipsă} | conf: $(cat /out/squidclamav-conf-path)"
+    echo "SquidClamav: $so | template: ${tpl:-missing} | conf: $(cat /out/squidclamav-conf-path)"
 
 # ---- runtime ---------------------------------------------------------------
 FROM debian:trixie-slim

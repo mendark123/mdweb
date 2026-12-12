@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Technitium sincronizează lista de domenii blocate cu Technitium DNS Server,
-// prin API-ul HTTP (Blocked Zone).
+// Technitium synchronizes the blocked domain list with Technitium DNS Server
+// through its HTTP API (Blocked Zone).
 type Technitium struct {
 	BaseURL  string
 	User     string
@@ -77,7 +77,7 @@ func (t *Technitium) call(ctx context.Context, path, token string, form url.Valu
 	}
 	var r apiResponse
 	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, fmt.Errorf("%s: răspuns invalid (HTTP %d)", path, resp.StatusCode)
+		return nil, fmt.Errorf("%s: invalid response (HTTP %d)", path, resp.StatusCode)
 	}
 	if r.Status != "ok" {
 		msg := r.ErrorMessage
@@ -95,12 +95,12 @@ func (t *Technitium) login(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if r.Token == "" {
-		return "", fmt.Errorf("login: token lipsă")
+		return "", fmt.Errorf("login: missing token")
 	}
 	return r.Token, nil
 }
 
-// Sync aduce Technitium la lista dorită și întoarce lista efectiv aplicată.
+// Sync brings Technitium to the desired list and returns the list actually applied.
 func (t *Technitium) Sync(ctx context.Context, desired, pushed []string) ([]string, error) {
 	want := toSet(desired)
 	have := toSet(pushed)
@@ -131,7 +131,7 @@ func (t *Technitium) Sync(ctx context.Context, desired, pushed []string) ([]stri
 	applied := toSet(pushed)
 	var firstErr error
 	if len(add) > 0 {
-		// import adaugă mai multe domenii într-un singur apel
+		// import adds several domains in a single call
 		if _, err := t.call(ctx, "/api/blocked/import", token, url.Values{"blockedZones": {strings.Join(add, ",")}}); err != nil {
 			firstErr = err
 		} else {
@@ -176,7 +176,7 @@ func toSet(l []string) map[string]bool {
 	return m
 }
 
-// RunSync rulează sincronizarea la fiecare schimbare (trigger) și periodic.
+// RunSync runs the synchronization on every change (trigger) and periodically.
 func RunSync(ctx context.Context, t *Technitium, store *Store, trigger <-chan struct{}) {
 	doSync := func() {
 		p := store.Snapshot()
@@ -184,13 +184,13 @@ func RunSync(ctx context.Context, t *Technitium, store *Store, trigger <-chan st
 		defer cancel()
 		applied, err := t.Sync(c, p.Blocked, p.DNSPushed)
 		if err != nil {
-			log.Printf("sincronizare DNS: %v", err)
+			log.Printf("DNS sync: %v", err)
 		}
 		if err := store.SetDNSPushed(applied); err != nil {
-			log.Printf("salvare stare DNS: %v", err)
+			log.Printf("saving DNS state: %v", err)
 		}
 	}
-	// Technitium poate porni mai greu decât admin-ul.
+	// Technitium may start more slowly than the admin service.
 	select {
 	case <-time.After(10 * time.Second):
 	case <-ctx.Done():

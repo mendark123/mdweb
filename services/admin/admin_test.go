@@ -17,78 +17,78 @@ import (
 
 func TestNormalizeDomain(t *testing.T) {
 	cases := map[string]string{
-		"Exemplu.RO":                      "exemplu.ro",
-		"https://www.exemplu.ro/cale?x=1": "www.exemplu.ro",
-		"*.exemplu.ro":                    "exemplu.ro",
-		".exemplu.ro":                     "exemplu.ro",
-		"exemplu.ro:8080":                 "exemplu.ro",
-		"user@exemplu.ro":                 "exemplu.ro",
-		"xn--mnchen-3ya.de":               "xn--mnchen-3ya.de",
+		"Example.COM":                   "example.com",
+		"https://www.example.com/p?x=1": "www.example.com",
+		"*.example.com":                 "example.com",
+		".example.com":                  "example.com",
+		"example.com:8080":              "example.com",
+		"user@example.com":              "example.com",
+		"xn--mnchen-3ya.de":             "xn--mnchen-3ya.de",
 	}
 	for in, want := range cases {
 		got, ok := NormalizeDomain(in)
 		if !ok || got != want {
-			t.Errorf("NormalizeDomain(%q) = %q,%v; vrem %q", in, got, ok, want)
+			t.Errorf("NormalizeDomain(%q) = %q,%v; want %q", in, got, ok, want)
 		}
 	}
-	for _, bad := range []string{"", "localhost", "exem_plu.ro", "-a.ro", "a..ro", "exemplu.1", "ăbc.ro", "1.2.3.4"} {
+	for _, bad := range []string{"", "localhost", "exam_ple.com", "-a.com", "a..com", "example.1", "ăbc.com", "1.2.3.4"} {
 		if got, ok := NormalizeDomain(bad); ok {
-			t.Errorf("NormalizeDomain(%q) = %q; trebuia respins", bad, got)
+			t.Errorf("NormalizeDomain(%q) = %q; should be rejected", bad, got)
 		}
 	}
 }
 
 func TestNormalizeListCoversSubdomains(t *testing.T) {
-	got := normalizeList([]string{"www.exemplu.ro", "exemplu.ro", "a.b.exemplu.ro", "alt.ro", "alt.ro"})
-	want := []string{"alt.ro", "exemplu.ro"}
+	got := normalizeList([]string{"www.example.com", "example.com", "a.b.example.com", "other.org", "other.org"})
+	want := []string{"example.com", "other.org"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("normalizeList = %v; vrem %v", got, want)
+		t.Fatalf("normalizeList = %v; want %v", got, want)
 	}
 }
 
 func TestStoreRendersSquidFiles(t *testing.T) {
 	dir := t.TempDir()
 	policy := filepath.Join(dir, "squid")
-	s, err := NewStore(filepath.Join(dir, "data"), policy, []string{"bcr.ro"})
+	s, err := NewStore(filepath.Join(dir, "data"), policy, []string{"paypal.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(policy, "blocked_domains.txt"))
 	if !strings.Contains(string(b), ".invalid") {
-		t.Fatalf("lista goală trebuie să conțină .invalid, am: %s", b)
+		t.Fatalf("an empty list must contain .invalid, got: %s", b)
 	}
 	rej, err := s.Add("blocked", []string{"facebook.com", "nu e domeniu", "www.facebook.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rej) != 1 {
-		t.Fatalf("respinse = %v", rej)
+		t.Fatalf("rejected = %v", rej)
 	}
 	b, _ = os.ReadFile(filepath.Join(policy, "blocked_domains.txt"))
 	if !strings.Contains(string(b), "\n.facebook.com\n") || strings.Contains(string(b), "www.") || strings.Contains(string(b), ".invalid") {
-		t.Fatalf("fișier greșit: %s", b)
+		t.Fatalf("wrong file: %s", b)
 	}
 	nb, _ := os.ReadFile(filepath.Join(policy, "nobump_domains.txt"))
-	if !strings.Contains(string(nb), ".bcr.ro") {
-		t.Fatalf("nobump implicit lipsă: %s", nb)
+	if !strings.Contains(string(nb), ".paypal.com") {
+		t.Fatalf("missing default nobump: %s", nb)
 	}
-	// repornire: politica se încarcă de pe disc
+	// restart: the policy is loaded from disk
 	s2, err := NewStore(filepath.Join(dir, "data"), policy, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p := s2.Snapshot(); len(p.Blocked) != 1 || p.Blocked[0] != "facebook.com" {
-		t.Fatalf("după repornire: %+v", p)
+		t.Fatalf("after restart: %+v", p)
 	}
 	if err := s2.Remove("blocked", "facebook.com"); err != nil {
 		t.Fatal(err)
 	}
 	if p := s2.Snapshot(); len(p.Blocked) != 0 {
-		t.Fatalf("după ștergere: %+v", p)
+		t.Fatalf("after removal: %+v", p)
 	}
 }
 
-// fakeTechnitium imită API-ul Technitium pentru blocked zone.
+// fakeTechnitium mimics the Technitium blocked zone API.
 type fakeTechnitium struct {
 	mu      sync.Mutex
 	blocked map[string]bool
@@ -139,30 +139,30 @@ func TestTechnitiumSync(t *testing.T) {
 	defer srv.Close()
 	tc := NewTechnitium(srv.URL, "admin", "secret")
 
-	applied, err := tc.Sync(context.Background(), []string{"a.ro", "b.ro"}, nil)
-	if err != nil || len(applied) != 2 || !fake.blocked["a.ro"] || !fake.blocked["b.ro"] {
+	applied, err := tc.Sync(context.Background(), []string{"a.com", "b.com"}, nil)
+	if err != nil || len(applied) != 2 || !fake.blocked["a.com"] || !fake.blocked["b.com"] {
 		t.Fatalf("sync 1: %v %v %v", applied, err, fake.blocked)
 	}
-	applied, err = tc.Sync(context.Background(), []string{"b.ro"}, applied)
-	if err != nil || len(applied) != 1 || fake.blocked["a.ro"] {
+	applied, err = tc.Sync(context.Background(), []string{"b.com"}, applied)
+	if err != nil || len(applied) != 1 || fake.blocked["a.com"] {
 		t.Fatalf("sync 2: %v %v %v", applied, err, fake.blocked)
 	}
 	n := len(fake.calls)
-	if _, err := tc.Sync(context.Background(), []string{"b.ro"}, applied); err != nil || len(fake.calls) != n {
-		t.Fatalf("fără schimbări nu trebuie să apeleze API-ul: %v", fake.calls[n:])
+	if _, err := tc.Sync(context.Background(), []string{"b.com"}, applied); err != nil || len(fake.calls) != n {
+		t.Fatalf("no changes must not call the API: %v", fake.calls[n:])
 	}
-	bad := NewTechnitium(srv.URL, "admin", "gresit")
-	if _, err := bad.Sync(context.Background(), []string{"c.ro"}, nil); err == nil || bad.Status().LastErr == "" {
-		t.Fatal("parola greșită trebuie raportată")
+	bad := NewTechnitium(srv.URL, "admin", "wrong")
+	if _, err := bad.Sync(context.Background(), []string{"c.com"}, nil); err == nil || bad.Status().LastErr == "" {
+		t.Fatal("a wrong password must be reported")
 	}
 }
 
 func TestParseSquidLine(t *testing.T) {
-	e, ok := parseSquidLine("1765547000.123    45 192.168.1.10 TCP_DENIED/403 3900 CONNECT facebook.com:443 ion.popescu HIER_NONE/- text/html")
-	if !ok || !e.Blocked || e.User != "ion.popescu" || e.Client != "192.168.1.10" {
+	e, ok := parseSquidLine("1765547000.123    45 192.168.1.10 TCP_DENIED/403 3900 CONNECT facebook.com:443 john.smith HIER_NONE/- text/html")
+	if !ok || !e.Blocked || e.User != "john.smith" || e.Client != "192.168.1.10" {
 		t.Fatalf("%+v %v", e, ok)
 	}
-	e, ok = parseSquidLine("1765547001.000   120 192.168.1.11 TCP_TUNNEL/200 5000 CONNECT bcr.ro:443 - HIER_DIRECT/1.2.3.4 -")
+	e, ok = parseSquidLine("1765547001.000   120 192.168.1.11 TCP_TUNNEL/200 5000 CONNECT paypal.com:443 - HIER_DIRECT/1.2.3.4 -")
 	if !ok || e.Blocked || e.User != "" {
 		t.Fatalf("%+v %v", e, ok)
 	}
@@ -176,8 +176,8 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(dir, "squid-logs", "squid"), 0o755)
 	os.WriteFile(filepath.Join(dir, "squid-logs", "squid", "access.log"),
-		[]byte("1765547000.123 45 192.168.1.10 TCP_DENIED/403 3900 CONNECT facebook.com:443 ion HIER_NONE/- text/html\n"), 0o644)
-	a := newApp(config{adminUser: "admin", adminPass: "parola-lunga-123", logDir: filepath.Join(dir, "squid-logs"),
+		[]byte("1765547000.123 45 192.168.1.10 TCP_DENIED/403 3900 CONNECT facebook.com:443 john HIER_NONE/- text/html\n"), 0o644)
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: filepath.Join(dir, "squid-logs"),
 		caPublic: filepath.Join(dir, "ca.crt")}, store)
 	srv := httptest.NewTLSServer(a.routes())
 	defer srv.Close()
@@ -185,52 +185,52 @@ func TestHTTPFlow(t *testing.T) {
 	c := srv.Client()
 	c.Jar = jar
 
-	// fără sesiune -> redirect la login
+	// no session -> redirect to login
 	resp, _ := c.Get(srv.URL + "/")
 	if resp.Request.URL.Path != "/login" {
-		t.Fatalf("trebuia redirect la /login, am %s", resp.Request.URL)
+		t.Fatalf("expected redirect to /login, got %s", resp.Request.URL)
 	}
-	// parolă greșită
+	// wrong password
 	resp, _ = c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"x"}})
-	if body := readBody(resp); !strings.Contains(body, "greșită") {
-		t.Fatal("lipsește mesajul de eroare la login")
+	if body := readBody(resp); !strings.Contains(body, "Wrong user name") {
+		t.Fatal("missing login error message")
 	}
-	// login corect
-	resp, _ = c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"parola-lunga-123"}})
+	// correct login
+	resp, _ = c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"long-password-123"}})
 	body := readBody(resp)
-	if !strings.Contains(body, "Panou") || !strings.Contains(body, "facebook.com") {
-		t.Fatalf("panoul nu s-a afișat corect: %s", body)
+	if !strings.Contains(body, "Dashboard") || !strings.Contains(body, "facebook.com") {
+		t.Fatalf("dashboard not rendered correctly: %s", body)
 	}
 	csrf := between(body, `name="csrf" value="`, `"`)
 	if csrf == "" {
-		t.Fatal("token CSRF lipsă")
+		t.Fatal("missing CSRF token")
 	}
-	// POST fără CSRF -> 403
+	// POST without CSRF -> 403
 	resp, _ = c.PostForm(srv.URL+"/domains/blocked/add", url.Values{"domains": {"tiktok.com"}})
 	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("fără CSRF: %d", resp.StatusCode)
+		t.Fatalf("without CSRF: %d", resp.StatusCode)
 	}
-	// POST cu CSRF
+	// POST with CSRF
 	resp, _ = c.PostForm(srv.URL+"/domains/blocked/add", url.Values{"csrf": {csrf}, "domains": {"tiktok.com\nhttps://www.youtube.com/x"}})
 	body = readBody(resp)
-	if !strings.Contains(body, "Salvat") || !strings.Contains(body, "tiktok.com") || !strings.Contains(body, "www.youtube.com") {
-		t.Fatalf("adăugare: %s", body)
+	if !strings.Contains(body, "Saved") || !strings.Contains(body, "tiktok.com") || !strings.Contains(body, "www.youtube.com") {
+		t.Fatalf("add: %s", body)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "squid", "blocked_domains.txt"))
 	if !strings.Contains(string(b), ".tiktok.com") {
-		t.Fatalf("fișierul Squid nu a fost actualizat: %s", b)
+		t.Fatalf("Squid file not updated: %s", b)
 	}
-	// XSS: textul introdus e afișat escapat
+	// XSS: user input is rendered escaped
 	resp, _ = c.PostForm(srv.URL+"/domains/blocked/add", url.Values{"csrf": {csrf}, "domains": {"<script>alert(1)</script>"}})
 	if body = readBody(resp); strings.Contains(body, "<script>alert") {
-		t.Fatal("conținut neescapat în pagină")
+		t.Fatal("unescaped content in page")
 	}
-	// ștergere
+	// removal
 	resp, _ = c.PostForm(srv.URL+"/domains/blocked/remove", url.Values{"csrf": {csrf}, "domain": {"tiktok.com"}})
-	if body = readBody(resp); !strings.Contains(body, "Șters") {
-		t.Fatalf("ștergere: %s", body)
+	if body = readBody(resp); !strings.Contains(body, "Removed") {
+		t.Fatalf("remove: %s", body)
 	}
-	// pagini
+	// pages
 	for _, p := range []string{"/domains/nobump", "/logs?q=facebook&blocked=1", "/static/style.css"} {
 		resp, _ = c.Get(srv.URL + p)
 		if resp.StatusCode != 200 {
@@ -239,9 +239,9 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	resp, _ = c.Get(srv.URL + "/domains/altceva")
 	if resp.StatusCode != 404 {
-		t.Fatalf("listă inexistentă: %d", resp.StatusCode)
+		t.Fatalf("unknown list: %d", resp.StatusCode)
 	}
-	// CA încă negenerat -> 404, apoi disponibil
+	// CA not generated yet -> 404, then available
 	resp, _ = c.Get(srv.URL + "/ca.crt")
 	if resp.StatusCode != 404 {
 		t.Fatalf("ca.crt: %d", resp.StatusCode)
@@ -249,7 +249,7 @@ func TestHTTPFlow(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("CERT"), 0o644)
 	resp, _ = c.Get(srv.URL + "/ca.crt")
 	if readBody(resp) != "CERT" {
-		t.Fatal("ca.crt nu a fost servit")
+		t.Fatal("ca.crt not served")
 	}
 	// logout
 	resp, _ = c.PostForm(srv.URL+"/logout", url.Values{"csrf": {csrf}})
@@ -258,17 +258,17 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	resp, _ = c.Get(srv.URL + "/")
 	if resp.Request.URL.Path != "/login" {
-		t.Fatal("sesiunea trebuia închisă")
+		t.Fatal("the session should be closed")
 	}
 }
 
 func TestLoginLockout(t *testing.T) {
-	a := NewAuth("admin", "parola")
+	a := NewAuth("admin", "password")
 	for i := 0; i < maxFailures; i++ {
-		a.Login("10.0.0.1", "admin", "gresit")
+		a.Login("10.0.0.1", "admin", "wrong")
 	}
 	if !a.Locked("10.0.0.1") || a.Locked("10.0.0.2") {
-		t.Fatal("blocarea temporară nu funcționează")
+		t.Fatal("lockout does not work")
 	}
 }
 

@@ -1,5 +1,6 @@
 # squid
 
-Imaginea Squid a proiectului (etapa 1): Squid compilat cu OpenSSL pentru SSL-Bump, generarea CA-ului intern, peek-and-splice, autentificare Kerberos/LDAP (etapa 3) și mod `intercept` pentru gateway (etapa 5).
+The project's Squid image: Squid built with OpenSSL for SSL-Bump, internal CA generation, peek-and-splice, Kerberos/LDAP authentication (stage 3) and `intercept` mode for the gateway (stage 5).
 
-Configurarea (`squid.conf`) e generată de `mdweb-admin` în volumul `generated-config` (`/etc/mdweb/squid/`).
+- `gen-squid-conf.sh` generates `squid.conf` from environment variables and the policy files in `/etc/mdweb/squid/` (written by `mdweb-admin`).
+- `entrypoint.sh` creates the CA on first start, then checks every few seconds whether the configuration or the policy files changed and runs `squid -k reconfigure` (only after `squid -k parse` succeeds).

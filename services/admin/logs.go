@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// LogEntry: o linie din access.log în formatul nativ Squid:
+// LogEntry is one access.log line in Squid's native format:
 // time elapsed client code/status bytes method url user hierarchy/peer type
 type LogEntry struct {
 	Time    time.Time
@@ -46,8 +46,8 @@ func parseSquidLine(line string) (LogEntry, bool) {
 	return e, true
 }
 
-// tailLog citește ultimii maxBytes din fișier și întoarce intrările, cele mai noi primele,
-// filtrate după text (client, URL, utilizator) și opțional doar cele blocate.
+// tailLog reads the last maxBytes of the file and returns the entries, newest first,
+// filtered by text (client, URL, user) and optionally only the blocked ones.
 func tailLog(path string, maxBytes int64, query string, onlyBlocked bool, limit int) ([]LogEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -71,7 +71,7 @@ func tailLog(path string, maxBytes int64, query string, onlyBlocked bool, limit 
 	}
 	lines := strings.Split(string(data), "\n")
 	if start > 0 && len(lines) > 0 {
-		lines = lines[1:] // prima linie poate fi tăiată
+		lines = lines[1:] // the first line may be cut
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	var out []LogEntry

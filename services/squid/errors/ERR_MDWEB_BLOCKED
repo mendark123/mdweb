@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ro">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Acces blocat</title>
+<title>Access blocked</title>
 <style type="text/css">
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4f5f7; color: #1f2933; }
   .box { max-width: 560px; margin: 12vh auto; background: #fff; border-radius: 12px; padding: 32px 36px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
@@ -15,10 +15,10 @@
 </head>
 <body>
 <div class="box">
-  <h1>Acces blocat</h1>
-  <p>Pagina pe care încercați să o accesați este blocată de politica de utilizare a internetului.</p>
+  <h1>Access blocked</h1>
+  <p>The page you are trying to open is blocked by the internet usage policy.</p>
   <div class="url">%U</div>
-  <p>Dacă aveți nevoie de această pagină pentru serviciu, contactați departamentul IT.</p>
+  <p>If you need this page for work, please contact your IT department.</p>
   <div class="meta">IP: %i &middot; %T &middot; mdweb</div>
 </div>
 </body>

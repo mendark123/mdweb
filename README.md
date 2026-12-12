@@ -1,56 +1,63 @@
 # mdweb
 
-**Gateway web open source**: filtrare de conținut, antivirus prin ICAP și filtrare DNS, administrate dintr-o singură interfață web.
+**Open source secure web gateway**: content filtering, ICAP antivirus scanning and DNS filtering, managed from a single web interface.
 
-> Stare: **etapa 1 (MVP), netestată încă pe server**. Proxy cu inspecție HTTPS, antivirus ClamAV, DNS filtrat și interfață de administrare minimă. Vezi [planul](docs/roadmap.md).
+> Status: **stage 1 (MVP), not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering and a minimal admin UI. See the [roadmap](docs/roadmap.md).
 
-## Ce face
+## What it does
 
-| Strat | Componentă | Rol |
+| Layer | Component | Role |
 |---|---|---|
-| DNS | [Technitium DNS Server](https://technitium.com/dns/) | Blochează domenii de malware, phishing, reclame și categorii, înainte de orice conexiune |
-| Proxy | [Squid](https://www.squid-cache.org/) | Proxy web cu inspecție HTTPS (SSL-Bump) și autentificare Active Directory |
-| ICAP 1 | `mdweb-filter` (scris în acest proiect) | Filtrare de conținut: categorii URL, analiza paginilor, tipuri de fișiere, reguli pe grupuri și ore |
-| ICAP 2 | c-icap + SquidClamav + ClamAV | Scanare antivirus a descărcărilor |
-| ICAP 3 | orice antivirus comercial cu ICAP (opțional) | Kaspersky Scan Engine, ESET, OPSWAT MetaDefender, Sophos etc. |
-| Administrare | `mdweb-admin` (scris în acest proiect) | Interfață web și API: politici, grupuri AD, liste, servicii ICAP, loguri și rapoarte |
+| DNS | [Technitium DNS Server](https://technitium.com/dns/) | Blocks malware, phishing, ad and category domains before any connection is made |
+| Proxy | [Squid](https://www.squid-cache.org/) | Web proxy with HTTPS inspection (SSL-Bump) and Active Directory authentication |
+| ICAP 1 | `mdweb-filter` (part of this project) | Content filtering: URL categories, page analysis, file types, per-group and time-based rules |
+| ICAP 2 | c-icap + SquidClamav + ClamAV | Antivirus scanning of downloads |
+| ICAP 3 | any commercial ICAP antivirus (optional) | Kaspersky Scan Engine, ESET, OPSWAT MetaDefender, Sophos, etc. |
+| Management | `mdweb-admin` (part of this project) | Web UI and API: policies, AD groups, lists, ICAP services, logs and reports |
 
-Detalii în [docs/arhitectura.md](docs/arhitectura.md).
+Details in [docs/architecture.md](docs/architecture.md).
 
-## Moduri de funcționare
+## Deployment modes
 
-- **Proxy explicit, cu o placă de rețea** (implicit): serverul e un calculator obișnuit în rețea, iar browserele folosesc proxy-ul prin GPO, PAC sau WPAD. Autentificarea Kerberos din AD funcționează nativ.
-- **Gateway transparent, cu două plăci de rețea** (opțional, se activează ulterior): serverul stă între LAN și WAN, iar traficul DNS și web e redirecționat forțat. Utilizatorii se identifică după IP sau printr-o pagină de login AD.
+- **Explicit proxy, one network interface** (default): the server is a regular host on the network and browsers use the proxy via GPO, PAC or WPAD. Kerberos authentication against AD works natively.
+- **Transparent gateway, two network interfaces** (optional, can be enabled later): the server sits between LAN and WAN and DNS and web traffic is redirected to it. Users are identified by IP address or through an AD login page.
 
-Diferențele sunt explicate în [docs/moduri-retea.md](docs/moduri-retea.md).
+The trade-offs are explained in [docs/network-modes.md](docs/network-modes.md).
 
-## Dimensionare
+## Sizing
 
-Același cod, trei profiluri de resurse, alese cu `MDWEB_PROFILE` din `.env`:
+Same code, three resource profiles, selected with `MDWEB_PROFILE` in `.env`:
 
-| Profil | Utilizatori | Unde |
+| Profile | Users | File |
 |---|---|---|
-| `small` | până la ~10 | [config/profiles/small.env](config/profiles/small.env) |
+| `small` | up to ~10 | [config/profiles/small.env](config/profiles/small.env) |
 | `medium` | ~50–200 | [config/profiles/medium.env](config/profiles/medium.env) |
 | `large` | ~1000 | [config/profiles/large.env](config/profiles/large.env) |
 
-## Pornire rapidă
+## Supported hosts
+
+Everything runs in Docker containers, so the host only needs Docker Engine with Compose v2:
+
+- **EL9 / EL10**: AlmaLinux, Rocky Linux, RHEL, Oracle Linux
+- **Debian 12 / 13**, **Ubuntu 22.04 / 24.04** and their derivatives
+
+## Quick start
 
 ```bash
 git clone https://github.com/mendark123/mdweb.git
 cd mdweb
-cp .env.example .env      # completează setările (parole, rețele, IP-uri)
-docker compose up -d --build
+sudo ./scripts/install.sh      # installs Docker if needed and creates .env with random passwords
+sudo docker compose up -d --build
 ```
 
-Apoi deschide `https://IP-server:8443`, descarcă certificatul CA și instalează-l pe clienți.
+Then open `https://SERVER-IP:8443`, download the CA certificate and install it on the clients.
 
-Ghid complet, cu teste: [docs/instalare-almalinux.md](docs/instalare-almalinux.md). Cerințe: Linux cu Docker Engine și Compose v2 (testat pentru AlmaLinux 10).
+Full guide, including tests: [docs/install.md](docs/install.md).
 
-## Notă legală pentru utilizarea în firme
+## Legal note for workplace use
 
-Inspecția HTTPS a traficului angajaților implică prelucrare de date personale (GDPR). Înainte de producție este nevoie de o politică internă scrisă și de informarea utilizatorilor. Site-urile de bancă, sănătate și alte categorii sensibile trebuie excluse din inspecție (`splice`). Această notă nu este un aviz juridic.
+Inspecting employees' HTTPS traffic means processing personal data (GDPR in the EU). Before production use you need a written internal policy and users must be informed. Banking, health and other sensitive sites should be excluded from inspection (`splice`). This note is not legal advice.
 
-## Licență
+## License
 
 [GPL-3.0](LICENSE).

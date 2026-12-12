@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// loadOrCreateCert folosește certificatul din dataDir (admin.crt/admin.key) sau,
-// dacă lipsește, generează unul autosemnat. Poate fi înlocuit cu un certificat al firmei.
+// loadOrCreateCert uses the certificate in dataDir (admin.crt/admin.key) or,
+// if missing, generates a self-signed one. It can be replaced with the organization's own certificate.
 func loadOrCreateCert(dataDir string, hosts []string) (tls.Certificate, error) {
 	certPath := filepath.Join(dataDir, "admin.crt")
 	keyPath := filepath.Join(dataDir, "admin.key")

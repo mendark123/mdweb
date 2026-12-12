@@ -1,11 +1,10 @@
 # admin (mdweb-admin)
 
-Interfața web și API-ul de administrare (etapa 1).
+The web UI and management API.
 
-- generează configurările pentru Squid, mdweb-filter, c-icap și Technitium (prin API-ul lui)
-- reîncarcă serviciile după schimbări
-- loguri, rapoarte, login AD pentru administratori (etapa 3)
+- writes the policy files for Squid and pushes the blocked domains to Technitium through its API
+- logs, CA certificate download; AD login for administrators comes in stage 3
 
-**Securitate:** nu are acces la socket-ul Docker. Scrie fișierele de politici în volumul `generated-config`, iar containerul `squid` le detectează și se reîncarcă singur (la ~5 secunde). Interfața e expusă doar pe `MDWEB_MGMT_IP`.
+**Security:** it has no access to the Docker socket. It writes policy files into the `generated-config` volume, and the `squid` container detects the change and reconfigures itself (within ~5 seconds). The UI is published only on `MDWEB_MGMT_IP`.
 
-Dezvoltare și teste: `go test ./...` (doar biblioteca standard Go, fără dependențe externe).
+Development and tests: `go test ./...` (Go standard library only, no external dependencies).

@@ -23,7 +23,7 @@ type session struct {
 	expires time.Time
 }
 
-// Auth: un singur cont de administrator local (din .env). Login-ul AD vine în etapa 3.
+// Auth: a single local administrator account (from .env). AD login comes in stage 3.
 type Auth struct {
 	user, password string
 
@@ -57,7 +57,7 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-// Locked spune dacă IP-ul e blocat temporar după prea multe încercări greșite.
+// Locked reports whether the IP is temporarily locked out after too many failed attempts.
 func (a *Auth) Locked(ip string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -65,7 +65,7 @@ func (a *Auth) Locked(ip string) bool {
 	return f != nil && time.Now().Before(f.until)
 }
 
-// Login verifică datele și creează o sesiune; întoarce token-ul sau "".
+// Login checks the credentials and creates a session; it returns the token or "".
 func (a *Auth) Login(ip, user, password string) string {
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.user)) == 1
 	passOK := subtle.ConstantTimeCompare([]byte(password), []byte(a.password)) == 1
@@ -114,7 +114,7 @@ func (a *Auth) Session(r *http.Request) (*session, string) {
 	return s, c.Value
 }
 
-// Require protejează paginile: cere sesiune și, pentru POST, token CSRF valid.
+// Require protects pages: it requires a session and, for POST, a valid CSRF token.
 func (a *Auth) Require(next func(http.ResponseWriter, *http.Request, *session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, _ := a.Session(r)
@@ -124,7 +124,7 @@ func (a *Auth) Require(next func(http.ResponseWriter, *http.Request, *session)) 
 		}
 		if r.Method == http.MethodPost {
 			if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")), []byte(s.csrf)) != 1 {
-				http.Error(w, "Token CSRF invalid. Reîncărcați pagina.", http.StatusForbidden)
+				http.Error(w, "Invalid CSRF token. Please reload the page.", http.StatusForbidden)
 				return
 			}
 		}

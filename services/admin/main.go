@@ -1,4 +1,4 @@
-// mdweb-admin: interfața web de administrare pentru mdweb.
+// mdweb-admin: the web management interface for mdweb.
 package main
 
 import (
@@ -21,12 +21,10 @@ import (
 //go:embed web
 var webFS embed.FS
 
-// Domenii excluse implicit de la decriptare: bănci, instituții publice, actualizări
-// cu certificate fixate. Se pot modifica din interfață.
+// Domains excluded from decryption by default: banks, payment services, public
+// institutions and updates with pinned certificates. Editable from the UI.
 var defaultNoBump = []string{
-	"bancatransilvania.ro", "bcr.ro", "brd.ro", "ing.ro", "raiffeisen.ro", "cec.ro",
-	"unicredit.ro", "garantibbva.ro", "revolut.com", "paypal.com",
-	"anaf.ro", "ghiseul.ro", "gov.ro", "cnas.ro",
+	"paypal.com", "revolut.com", "wise.com", "stripe.com",
 	"windowsupdate.com", "update.microsoft.com", "delivery.mp.microsoft.com",
 	"apple.com", "icloud.com",
 }
@@ -66,9 +64,9 @@ func loadConfig() config {
 		certHosts: []string{os.Getenv("MDWEB_MGMT_IP"), os.Getenv("MDWEB_ADMIN_FQDN")},
 	}
 	if c.adminPass == "" {
-		log.Fatal("MDWEB_ADMIN_PASSWORD nu este setat în .env")
+		log.Fatal("MDWEB_ADMIN_PASSWORD is not set in .env")
 	}
-	c.weakPass = c.adminPass == "schimba-ma" || len(c.adminPass) < 10
+	c.weakPass = c.adminPass == "change-me" || len(c.adminPass) < 10
 	return c
 }
 
@@ -94,7 +92,7 @@ type pageData struct {
 func (a *app) render(w http.ResponseWriter, r *http.Request, s *session, page, title string, data any) {
 	t, ok := a.pages[page]
 	if !ok {
-		http.Error(w, "pagină inexistentă", http.StatusInternalServerError)
+		http.Error(w, "unknown page", http.StatusInternalServerError)
 		return
 	}
 	pd := pageData{Title: title, Active: page, Data: data, WeakPass: a.cfg.weakPass,
@@ -138,12 +136,12 @@ func main() {
 		}
 		go RunSync(ctx, a.dns, store, trigger)
 	} else {
-		log.Print("MDWEB_DNS_ADMIN_PASSWORD lipsește: sincronizarea cu Technitium este dezactivată")
+		log.Print("MDWEB_DNS_ADMIN_PASSWORD is not set: Technitium synchronization is disabled")
 	}
 
 	cert, err := loadOrCreateCert(cfg.dataDir, cfg.certHosts)
 	if err != nil {
-		log.Fatalf("certificat TLS: %v", err)
+		log.Fatalf("TLS certificate: %v", err)
 	}
 	srv := &http.Server{
 		Addr:              cfg.listen,
@@ -158,9 +156,9 @@ func main() {
 		srv.Shutdown(sctx) //nolint:errcheck
 	}()
 	if cfg.weakPass {
-		log.Print("ATENȚIE: parola de administrator este cea implicită sau prea scurtă. Schimbați MDWEB_ADMIN_PASSWORD.")
+		log.Print("WARNING: the administrator password is the default or too short. Change MDWEB_ADMIN_PASSWORD.")
 	}
-	log.Printf("Interfața de administrare ascultă pe https://%s", cfg.listen)
+	log.Printf("Admin UI listening on https://%s", cfg.listen)
 	if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
@@ -171,7 +169,7 @@ func newApp(cfg config, store *Store) *app {
 	funcs := template.FuncMap{
 		"fmtTime": func(t time.Time) string {
 			if t.IsZero() {
-				return "niciodată"
+				return "never"
 			}
 			return t.Local().Format("2006-01-02 15:04:05")
 		},
@@ -209,30 +207,30 @@ func securityHeaders(h http.Handler) http.Handler {
 	})
 }
 
-// --- Handlere ----------------------------------------------------------------
+// --- Handlers ----------------------------------------------------------------
 
 func (a *app) loginPage(w http.ResponseWriter, r *http.Request) {
 	if s, _ := a.auth.Session(r); s != nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	a.render(w, r, nil, "login", "Autentificare", nil)
+	a.render(w, r, nil, "login", "Sign in", nil)
 }
 
 func (a *app) loginPost(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if a.auth.Locked(ip) {
-		redirectMsg(w, r, "/login", "err", "Prea multe încercări greșite. Reîncercați peste 5 minute.")
+		redirectMsg(w, r, "/login", "err", "Too many failed attempts. Try again in 5 minutes.")
 		return
 	}
 	token := a.auth.Login(ip, r.FormValue("user"), r.FormValue("password"))
 	if token == "" {
-		log.Printf("autentificare eșuată de la %s", ip)
+		log.Printf("failed login from %s", ip)
 		time.Sleep(time.Second)
-		redirectMsg(w, r, "/login", "err", "Utilizator sau parolă greșită.")
+		redirectMsg(w, r, "/login", "err", "Wrong user name or password.")
 		return
 	}
-	log.Printf("autentificare reușită: %s de la %s", r.FormValue("user"), ip)
+	log.Printf("successful login: %s from %s", r.FormValue("user"), ip)
 	setSessionCookie(w, token, int(sessionTTL.Seconds()))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -265,7 +263,7 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	all, err := tailLog(a.accessLog(), 2<<20, "", false, 100000)
 	if err != nil {
-		d.LogErr = "Logurile Squid nu sunt încă disponibile."
+		d.LogErr = "Squid logs are not available yet."
 	}
 	d.Requests = len(all)
 	for _, e := range all {
@@ -278,7 +276,7 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, s *session) {
 	} else {
 		d.Recent = all
 	}
-	a.render(w, r, s, "dashboard", "Panou", d)
+	a.render(w, r, s, "dashboard", "Dashboard", d)
 }
 
 type domainsData struct {
@@ -291,9 +289,9 @@ type domainsData struct {
 func listInfo(list string) (heading, desc string, ok bool) {
 	switch list {
 	case "blocked":
-		return "Domenii blocate", "Blocate atât în DNS (Technitium), cât și în proxy. Un domeniu include toate subdomeniile lui.", true
+		return "Blocked domains", "Blocked both in DNS (Technitium) and in the proxy. A domain includes all of its subdomains.", true
 	case "nobump":
-		return "Excepții de la inspecția HTTPS", "Aceste domenii trec prin proxy fără decriptare (bănci, sănătate, instituții publice, aplicații cu certificate fixate). Antivirusul și filtrul de conținut nu le pot analiza.", true
+		return "HTTPS inspection exceptions", "These domains pass through the proxy without decryption (banking, health, public institutions, apps with pinned certificates). The antivirus and the content filter cannot analyze them.", true
 	}
 	return "", "", false
 }
@@ -326,13 +324,13 @@ func (a *app) domainsAdd(w http.ResponseWriter, r *http.Request, s *session) {
 	back := "/domains/" + list
 	switch {
 	case err != nil:
-		log.Printf("adăugare domenii: %v", err)
-		redirectMsg(w, r, back, "err", "Eroare la salvare: "+err.Error())
+		log.Printf("adding domains: %v", err)
+		redirectMsg(w, r, back, "err", "Error while saving: "+err.Error())
 	case len(rejected) > 0:
-		redirectMsg(w, r, back, "err", "Nu sunt domenii valide: "+strings.Join(rejected, ", "))
+		redirectMsg(w, r, back, "err", "Not valid domains: "+strings.Join(rejected, ", "))
 	default:
-		log.Printf("%s: %s a adăugat %d intrări în %s", clientIP(r), s.user, len(raw), list)
-		redirectMsg(w, r, back, "ok", "Salvat. Proxy-ul aplică schimbarea în câteva secunde.")
+		log.Printf("%s: %s added %d entries to %s", clientIP(r), s.user, len(raw), list)
+		redirectMsg(w, r, back, "ok", "Saved. The proxy applies the change within a few seconds.")
 	}
 }
 
@@ -344,11 +342,11 @@ func (a *app) domainsRemove(w http.ResponseWriter, r *http.Request, s *session) 
 	}
 	d := r.FormValue("domain")
 	if err := a.store.Remove(list, d); err != nil {
-		redirectMsg(w, r, "/domains/"+list, "err", "Eroare la salvare: "+err.Error())
+		redirectMsg(w, r, "/domains/"+list, "err", "Error while saving: "+err.Error())
 		return
 	}
-	log.Printf("%s: %s a șters %s din %s", clientIP(r), s.user, d, list)
-	redirectMsg(w, r, "/domains/"+list, "ok", "Șters: "+d)
+	log.Printf("%s: %s removed %s from %s", clientIP(r), s.user, d, list)
+	redirectMsg(w, r, "/domains/"+list, "ok", "Removed: "+d)
 }
 
 type logsData struct {
@@ -364,15 +362,15 @@ func (a *app) logs(w http.ResponseWriter, r *http.Request, s *session) {
 	entries, err := tailLog(a.accessLog(), 8<<20, q, onlyBlocked, 500)
 	d := logsData{Query: q, OnlyBlocked: onlyBlocked, Entries: entries}
 	if err != nil {
-		d.Err = "Logurile Squid nu sunt încă disponibile."
+		d.Err = "Squid logs are not available yet."
 	}
-	a.render(w, r, s, "logs", "Loguri", d)
+	a.render(w, r, s, "logs", "Logs", d)
 }
 
 func (a *app) caCert(w http.ResponseWriter, r *http.Request, s *session) {
 	b, err := os.ReadFile(a.cfg.caPublic)
 	if err != nil {
-		http.Error(w, "Certificatul CA nu a fost generat încă (pornește întâi containerul squid).", http.StatusNotFound)
+		http.Error(w, "The CA certificate has not been generated yet (start the squid container first).", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-x509-ca-cert")

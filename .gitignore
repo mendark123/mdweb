@@ -1,15 +1,15 @@
-# Setări locale și secrete
+# Local settings and secrets
 .env
 *.keytab
 *.key
 *.pem
 !**/examples/*.pem
 
-# Date generate
+# Generated data
 /data/
 /generated/
 
-# Build
+# Build output
 /services/filter/bin/
 /services/admin/node_modules/
 __pycache__/

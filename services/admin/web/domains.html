@@ -5,29 +5,29 @@
 <p class="muted">{{.Description}}</p>
 
 <section class="card">
-  <h2>Adaugă</h2>
+  <h2>Add</h2>
   <form method="post" action="/domains/{{.List}}/add">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    <textarea name="domains" rows="4" placeholder="exemplu.ro&#10;https://www.alt-site.com/pagina&#10;(câte unul pe linie sau separate prin virgulă)"></textarea>
-    <button type="submit">Adaugă</button>
+    <textarea name="domains" rows="4" placeholder="example.com&#10;https://www.another-site.com/page&#10;(one per line or comma separated)"></textarea>
+    <button type="submit">Add</button>
   </form>
 </section>
 
 <section class="card">
-  <h2>Listă ({{len .Domains}})</h2>
+  <h2>List ({{len .Domains}})</h2>
   {{$list := .List}}
   <table>
     <tbody>
     {{range .Domains}}
-      <tr><td><code>{{.}}</code> <span class="muted">și subdomeniile</span></td>
+      <tr><td><code>{{.}}</code> <span class="muted">and subdomains</span></td>
         <td class="right">
           <form method="post" action="/domains/{{$list}}/remove">
             <input type="hidden" name="csrf" value="{{$csrf}}">
             <input type="hidden" name="domain" value="{{.}}">
-            <button type="submit" class="small danger">Șterge</button>
+            <button type="submit" class="small danger">Remove</button>
           </form>
         </td></tr>
-    {{else}}<tr><td class="muted">Lista este goală.</td></tr>{{end}}
+    {{else}}<tr><td class="muted">The list is empty.</td></tr>{{end}}
     </tbody>
   </table>
 </section>
