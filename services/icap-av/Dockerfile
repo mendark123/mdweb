@@ -1,12 +1,13 @@
 # mdweb-icap-av: c-icap + SquidClamav (ICAP antivirus, connected to clamd)
 
 # ---- build: compile SquidClamav against Debian's c-icap -----------------------
+# (the c-icap headers include OpenSSL and zlib headers, hence libssl-dev and zlib1g-dev)
 FROM debian:trixie-slim AS build
 ARG SQUIDCLAMAV_VERSION=7.5
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool pkg-config curl ca-certificates \
-      c-icap libicapapi-dev \
+      c-icap libicapapi-dev libssl-dev zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 # The tag may be "v7.5" or "7.5": try both.
