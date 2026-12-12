@@ -15,11 +15,29 @@ import (
 // FilterSettings is the content filter configuration edited in the UI.
 // It is rendered to /etc/mdweb/filter/policy.json for mdweb-filter.
 type FilterSettings struct {
-	Categories []string         `json:"categories"`
-	Extensions []string         `json:"extensions"`
-	MIME       []string         `json:"mime"`
-	Schedules  []FilterSchedule `json:"schedules"`
-	Groups     []FilterGroup    `json:"groups"`
+	// Filters (policies). "default" always exists and applies to clients
+	// that match no group; "unrestricted" is built in and not stored here.
+	Policies []FilterPolicy `json:"policies"`
+	Groups   []FilterGroup  `json:"groups"`
+
+	// Single-filter fields of earlier versions, read only to migrate them.
+	Categories []string         `json:"categories,omitempty"`
+	Extensions []string         `json:"extensions,omitempty"`
+	MIME       []string         `json:"mime,omitempty"`
+	Schedules  []FilterSchedule `json:"schedules,omitempty"`
+}
+
+// FilterPolicy is one named filter.
+type FilterPolicy struct {
+	ID          string           `json:"id"` // stable key, used by groups and mdweb-filter
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitempty"`
+	Categories  []string         `json:"categories"`
+	Extensions  []string         `json:"extensions"`
+	MIME        []string         `json:"mime"`
+	Schedules   []FilterSchedule `json:"schedules"`
+	Allowed     []string         `json:"allowed"` // only for this filter (the global list applies too)
+	Blocked     []string         `json:"blocked"` // only for this filter
 }
 
 type FilterSchedule struct {
@@ -29,13 +47,18 @@ type FilterSchedule struct {
 	Categories []string `json:"categories"`
 }
 
-// FilterGroup maps networks/users to a policy: "default" or "unrestricted".
+// FilterGroup maps networks/users to a filter ID, or "unrestricted".
 type FilterGroup struct {
 	Name     string   `json:"name"`
 	Networks []string `json:"networks"`
 	Users    []string `json:"users"`
 	Policy   string   `json:"policy"`
 }
+
+const (
+	defaultPolicyID      = "default"
+	unrestrictedPolicyID = "unrestricted"
+)
 
 // Security categories blocked out of the box.
 var defaultCategories = []string{"malware", "phishing", "cryptojacking", "ddos"}
@@ -51,7 +74,99 @@ var fallbackCategories = []string{
 var dayNames = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
 func DefaultFilterSettings() *FilterSettings {
-	return &FilterSettings{Categories: append([]string(nil), defaultCategories...)}
+	return &FilterSettings{Policies: []FilterPolicy{{
+		ID: defaultPolicyID, Name: "Default", Description: "Clients that match no group",
+		Categories: append([]string(nil), defaultCategories...),
+	}}}
+}
+
+// migrate turns the single-filter settings of earlier versions into the
+// "default" filter. It returns true if something changed.
+func (f *FilterSettings) migrate() bool {
+	if f.Policy(defaultPolicyID) != nil {
+		return false
+	}
+	def := FilterPolicy{ID: defaultPolicyID, Name: "Default", Description: "Clients that match no group",
+		Categories: f.Categories, Extensions: f.Extensions, MIME: f.MIME, Schedules: f.Schedules}
+	if def.Categories == nil && len(f.Policies) == 0 {
+		def.Categories = append([]string(nil), defaultCategories...)
+	}
+	f.Policies = append([]FilterPolicy{def}, f.Policies...)
+	f.Categories, f.Extensions, f.MIME, f.Schedules = nil, nil, nil, nil
+	return true
+}
+
+// Policy returns the filter with the given ID, or nil.
+func (f *FilterSettings) Policy(id string) *FilterPolicy {
+	for i := range f.Policies {
+		if f.Policies[i].ID == id {
+			return &f.Policies[i]
+		}
+	}
+	return nil
+}
+
+// GroupsUsing returns the names of the groups that use a filter.
+func (f *FilterSettings) GroupsUsing(id string) []string {
+	var out []string
+	for _, g := range f.Groups {
+		if g.Policy == id {
+			out = append(out, g.Name)
+		}
+	}
+	return out
+}
+
+var policyNameRe = regexp.MustCompile(`^[\pL\pN _.()-]{1,48}$`)
+
+// newPolicyID builds a unique, URL-safe ID from a filter name.
+func (f *FilterSettings) newPolicyID(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == 'ă' || r == 'â':
+			b.WriteRune('a')
+		case r == 'î':
+			b.WriteRune('i')
+		case r == 'ș' || r == 'ş':
+			b.WriteRune('s')
+		case r == 'ț' || r == 'ţ':
+			b.WriteRune('t')
+		default:
+			if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
+				b.WriteRune('-')
+			}
+		}
+	}
+	base := strings.Trim(b.String(), "-")
+	if base == "" {
+		base = "filter"
+	}
+	if len(base) > 32 {
+		base = strings.Trim(base[:32], "-")
+	}
+	id := base
+	for n := 2; id == defaultPolicyID || id == unrestrictedPolicyID || f.Policy(id) != nil; n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	return id
+}
+
+func validatePolicyName(name string, f *FilterSettings, selfID string) error {
+	if !policyNameRe.MatchString(name) {
+		return fmt.Errorf("the filter name must be 1-48 letters, digits, spaces or . _ ( ) -")
+	}
+	for _, p := range f.Policies {
+		if p.ID != selfID && strings.EqualFold(p.Name, name) {
+			return fmt.Errorf("a filter named %q already exists", name)
+		}
+	}
+	if strings.EqualFold(name, unrestrictedPolicyID) {
+		return fmt.Errorf("%q is reserved", name)
+	}
+	return nil
 }
 
 func (f *FilterSettings) Clone() *FilterSettings {
@@ -151,7 +266,8 @@ func normalizeNetwork(n string) (string, bool) {
 	return ipn.String(), true
 }
 
-func validateGroup(g *FilterGroup, existing []FilterGroup) error {
+func validateGroup(g *FilterGroup, f *FilterSettings) error {
+	existing := f.Groups
 	g.Name = strings.TrimSpace(g.Name)
 	if !groupNameRe.MatchString(g.Name) {
 		return fmt.Errorf("the group name must be 1-64 letters, digits, spaces, '.', '_' or '-'")
@@ -161,8 +277,8 @@ func validateGroup(g *FilterGroup, existing []FilterGroup) error {
 			return fmt.Errorf("a group named %q already exists", g.Name)
 		}
 	}
-	if g.Policy != "default" && g.Policy != "unrestricted" {
-		return fmt.Errorf("unknown policy %q", g.Policy)
+	if g.Policy != unrestrictedPolicyID && f.Policy(g.Policy) == nil {
+		return fmt.Errorf("unknown filter %q", g.Policy)
 	}
 	if len(g.Networks) == 0 && len(g.Users) == 0 {
 		return fmt.Errorf("add at least one network or user")
@@ -178,6 +294,7 @@ func (s *Store) UpdateFilter(fn func(f *FilterSettings) error) error {
 	if f == nil {
 		f = DefaultFilterSettings()
 	}
+	f.migrate()
 	if err := fn(f); err != nil {
 		return err
 	}
@@ -187,10 +304,11 @@ func (s *Store) UpdateFilter(fn func(f *FilterSettings) error) error {
 
 // renderFilterLocked writes the policy file read by mdweb-filter.
 func (s *Store) renderFilterLocked() error {
-	f := s.policy.Filter
+	f := s.policy.Filter.Clone()
 	if f == nil {
 		f = DefaultFilterSettings()
 	}
+	f.migrate()
 	type schedule struct {
 		Days            []string `json:"days"`
 		From            string   `json:"from"`
@@ -198,24 +316,33 @@ func (s *Store) renderFilterLocked() error {
 		BlockCategories []string `json:"block_categories"`
 	}
 	type spec struct {
+		Name            string     `json:"name,omitempty"`
 		Unrestricted    bool       `json:"unrestricted,omitempty"`
 		BlockCategories []string   `json:"block_categories,omitempty"`
 		BlockExtensions []string   `json:"block_extensions,omitempty"`
 		BlockMIME       []string   `json:"block_mime,omitempty"`
 		AllowDomains    []string   `json:"allow_domains,omitempty"`
+		BlockDomains    []string   `json:"block_domains,omitempty"`
 		Schedules       []schedule `json:"schedules,omitempty"`
 	}
-	def := spec{BlockCategories: f.Categories, BlockExtensions: f.Extensions, BlockMIME: f.MIME, AllowDomains: s.policy.Allowed}
-	for _, sc := range f.Schedules {
-		def.Schedules = append(def.Schedules, schedule{Days: sc.Days, From: sc.From, To: sc.To, BlockCategories: sc.Categories})
+	policies := map[string]spec{unrestrictedPolicyID: {Name: "Unrestricted", Unrestricted: true}}
+	for _, p := range f.Policies {
+		sp := spec{Name: p.Name, BlockCategories: p.Categories, BlockExtensions: p.Extensions, BlockMIME: p.MIME,
+			AllowDomains: normalizeList(append(append([]string(nil), s.policy.Allowed...), p.Allowed...)),
+			BlockDomains: p.Blocked}
+		for _, sc := range p.Schedules {
+			sp.Schedules = append(sp.Schedules, schedule{Days: sc.Days, From: sc.From, To: sc.To, BlockCategories: sc.Categories})
+		}
+		policies[p.ID] = sp
+	}
+	groups := f.Groups
+	if groups == nil {
+		groups = []FilterGroup{}
 	}
 	out := map[string]any{
 		"_comment": "GENERATED by mdweb-admin. Do not edit by hand.",
-		"groups":   f.Groups,
-		"policies": map[string]spec{"default": def, "unrestricted": {Unrestricted: true}},
-	}
-	if f.Groups == nil {
-		out["groups"] = []FilterGroup{}
+		"groups":   groups,
+		"policies": policies,
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {

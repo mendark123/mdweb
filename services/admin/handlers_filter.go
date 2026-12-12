@@ -1,17 +1,100 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
 )
 
-// --- Web filter: categories, file types, schedules ------------------------------------
+// --- Web filters: list, create, copy, delete ---------------------------------------------
+
+type filterSummary struct {
+	FilterPolicy
+	Groups []string
+}
+
+type filtersPageData struct {
+	Filters []filterSummary
+}
+
+func (a *app) filtersPage(w http.ResponseWriter, r *http.Request, s *session) {
+	f := a.store.Snapshot().Filter
+	var d filtersPageData
+	for _, p := range f.Policies {
+		d.Filters = append(d.Filters, filterSummary{FilterPolicy: p, Groups: f.GroupsUsing(p.ID)})
+	}
+	a.renderNav(w, r, s, "filters", "filter", "Web filters", d)
+}
+
+func (a *app) filterCreate(w http.ResponseWriter, r *http.Request, s *session) {
+	name := strings.TrimSpace(r.FormValue("name"))
+	desc := strings.TrimSpace(r.FormValue("description"))
+	from := r.FormValue("copy_from")
+	var id string
+	err := a.store.UpdateFilter(func(f *FilterSettings) error {
+		if err := validatePolicyName(name, f, ""); err != nil {
+			return err
+		}
+		if len(desc) > 200 {
+			return errors.New("the description is too long")
+		}
+		np := FilterPolicy{Categories: append([]string(nil), defaultCategories...)}
+		if from != "" {
+			src := f.Policy(from)
+			if src == nil {
+				return errors.New("unknown filter to copy")
+			}
+			b, _ := json.Marshal(src)
+			json.Unmarshal(b, &np)
+		}
+		id = f.newPolicyID(name)
+		np.ID, np.Name, np.Description = id, name, desc
+		f.Policies = append(f.Policies, np)
+		return nil
+	})
+	if err != nil {
+		redirectMsg(w, r, "/filter", "err", "Not created: "+err.Error()+".")
+		return
+	}
+	log.Printf("%s: %s created the filter %q (%s)", clientIP(r), s.user, name, id)
+	redirectMsg(w, r, "/filter/"+id, "ok", "Filter created. Choose what it blocks, then assign it to a group under Groups.")
+}
+
+func (a *app) filterDelete(w http.ResponseWriter, r *http.Request, s *session) {
+	id := r.PathValue("id")
+	err := a.store.UpdateFilter(func(f *FilterSettings) error {
+		if id == defaultPolicyID {
+			return errors.New("the default filter cannot be deleted")
+		}
+		if g := f.GroupsUsing(id); len(g) > 0 {
+			return fmt.Errorf("it is used by the groups %s; change them first", strings.Join(g, ", "))
+		}
+		for i, p := range f.Policies {
+			if p.ID == id {
+				f.Policies = append(f.Policies[:i], f.Policies[i+1:]...)
+				return nil
+			}
+		}
+		return errors.New("unknown filter")
+	})
+	if err != nil {
+		redirectMsg(w, r, "/filter", "err", "Not deleted: "+err.Error()+".")
+		return
+	}
+	log.Printf("%s: %s deleted the filter %s", clientIP(r), s.user, id)
+	redirectMsg(w, r, "/filter", "ok", "Filter deleted.")
+}
+
+// --- One filter: categories, file types, sites, schedules ----------------------------------
 
 type filterPageData struct {
-	Settings      *FilterSettings
+	Filter        FilterPolicy
+	Groups        []string
+	IsDefault     bool
 	Catalog       *catalog
 	CatalogReady  bool
 	Days          []string
@@ -19,96 +102,163 @@ type filterPageData struct {
 }
 
 func (a *app) filterPage(w http.ResponseWriter, r *http.Request, s *session) {
-	p := a.store.Snapshot()
+	f := a.store.Snapshot().Filter
+	p := f.Policy(r.PathValue("id"))
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
 	cat, ready := loadCatalog(a.cfg.catalogPath)
 	labels := map[string]string{}
 	for _, c := range cat.Categories {
 		labels[c.Name] = c.Label
 	}
 	// Categories configured but missing from the catalog are still shown.
-	for _, c := range p.Filter.Categories {
+	for _, c := range append(append([]string(nil), p.Categories...), scheduleCategories(p)...) {
 		if _, ok := labels[c]; !ok {
 			cat.Categories = append(cat.Categories, catalogEntry{Name: c, Label: c})
 			labels[c] = c
 		}
 	}
-	a.renderNav(w, r, s, "filter", "filter", "Web filter", filterPageData{
-		Settings: p.Filter, Catalog: cat, CatalogReady: ready, Days: dayNames, CategoryLabel: labels,
+	a.renderNav(w, r, s, "filter", "filter", p.Name, filterPageData{
+		Filter: *p, Groups: f.GroupsUsing(p.ID), IsDefault: p.ID == defaultPolicyID,
+		Catalog: cat, CatalogReady: ready, Days: dayNames, CategoryLabel: labels,
 	})
 }
 
+func scheduleCategories(p *FilterPolicy) []string {
+	var out []string
+	for _, sc := range p.Schedules {
+		out = append(out, sc.Categories...)
+	}
+	return out
+}
+
 func (a *app) filterSettings(w http.ResponseWriter, r *http.Request, s *session) {
+	id := r.PathValue("id")
+	back := "/filter/" + id
 	if err := r.ParseForm(); err != nil {
-		redirectMsg(w, r, "/filter", "err", "Invalid form.")
+		redirectMsg(w, r, back, "err", "Invalid form.")
 		return
 	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	desc := strings.TrimSpace(r.FormValue("description"))
 	cats, badCats := cleanList(strings.Join(r.Form["category"], " "), validCategory, nil)
 	exts, badExts := cleanList(r.FormValue("extensions"), extensionRe.MatchString, func(v string) string {
 		return strings.TrimPrefix(strings.TrimPrefix(v, "*"), ".")
 	})
 	mimes, badMimes := cleanList(r.FormValue("mime"), mimeRe.MatchString, nil)
-	if bad := append(append(badCats, badExts...), badMimes...); len(bad) > 0 {
-		redirectMsg(w, r, "/filter", "err", "Not saved. Invalid values: "+strings.Join(bad, ", "))
+	allowed, badAllowed := cleanDomains(r.FormValue("allowed"))
+	blocked, badBlocked := cleanDomains(r.FormValue("blocked"))
+	bad := append(append(append(append(badCats, badExts...), badMimes...), badAllowed...), badBlocked...)
+	if len(bad) > 0 {
+		redirectMsg(w, r, back, "err", "Not saved. Invalid values: "+strings.Join(bad, ", "))
 		return
 	}
 	err := a.store.UpdateFilter(func(f *FilterSettings) error {
-		f.Categories, f.Extensions, f.MIME = cats, exts, mimes
+		p := f.Policy(id)
+		if p == nil {
+			return errors.New("unknown filter")
+		}
+		if name != "" && name != p.Name {
+			if err := validatePolicyName(name, f, id); err != nil {
+				return err
+			}
+			p.Name = name
+		}
+		if len(desc) > 200 {
+			return errors.New("the description is too long")
+		}
+		p.Description = desc
+		p.Categories, p.Extensions, p.MIME, p.Allowed, p.Blocked = cats, exts, mimes, allowed, blocked
 		return nil
 	})
 	if err != nil {
-		redirectMsg(w, r, "/filter", "err", "Error while saving: "+err.Error())
+		redirectMsg(w, r, back, "err", "Not saved: "+err.Error()+".")
 		return
 	}
-	log.Printf("%s: %s updated the web filter (%d categories, %d extensions, %d MIME types)", clientIP(r), s.user, len(cats), len(exts), len(mimes))
-	redirectMsg(w, r, "/filter", "ok", "Saved. The filter applies the change within a few seconds.")
+	log.Printf("%s: %s updated the filter %s (%d categories, %d extensions, %d MIME types, %d allowed, %d blocked)",
+		clientIP(r), s.user, id, len(cats), len(exts), len(mimes), len(allowed), len(blocked))
+	redirectMsg(w, r, back, "ok", "Saved. The filter applies the change within a few seconds.")
+}
+
+// cleanDomains validates a list of domains typed by the user.
+func cleanDomains(raw string) (out, rejected []string) {
+	for _, v := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ',' || r == ' ' || r == '\t' || r == ';'
+	}) {
+		if d, ok := NormalizeDomain(v); ok {
+			out = append(out, d)
+		} else {
+			rejected = append(rejected, v)
+		}
+	}
+	return normalizeList(out), rejected
 }
 
 func (a *app) scheduleAdd(w http.ResponseWriter, r *http.Request, s *session) {
+	id := r.PathValue("id")
+	back := "/filter/" + id
 	if err := r.ParseForm(); err != nil {
-		redirectMsg(w, r, "/filter", "err", "Invalid form.")
+		redirectMsg(w, r, back, "err", "Invalid form.")
 		return
 	}
 	sc := FilterSchedule{Days: r.Form["day"], From: strings.TrimSpace(r.FormValue("from")), To: strings.TrimSpace(r.FormValue("to")),
 		Categories: r.Form["schedule_category"]}
 	if err := validateSchedule(sc); err != nil {
-		redirectMsg(w, r, "/filter", "err", "Schedule not added: "+err.Error()+".")
+		redirectMsg(w, r, back, "err", "Schedule not added: "+err.Error()+".")
 		return
 	}
 	if err := a.store.UpdateFilter(func(f *FilterSettings) error {
-		f.Schedules = append(f.Schedules, sc)
+		p := f.Policy(id)
+		if p == nil {
+			return errors.New("unknown filter")
+		}
+		p.Schedules = append(p.Schedules, sc)
 		return nil
 	}); err != nil {
-		redirectMsg(w, r, "/filter", "err", "Error while saving: "+err.Error())
+		redirectMsg(w, r, back, "err", "Error while saving: "+err.Error())
 		return
 	}
-	log.Printf("%s: %s added a schedule %v %s-%s %v", clientIP(r), s.user, sc.Days, sc.From, sc.To, sc.Categories)
-	redirectMsg(w, r, "/filter", "ok", "Schedule added.")
+	log.Printf("%s: %s added a schedule to %s: %v %s-%s %v", clientIP(r), s.user, id, sc.Days, sc.From, sc.To, sc.Categories)
+	redirectMsg(w, r, back, "ok", "Schedule added.")
 }
 
 func (a *app) scheduleRemove(w http.ResponseWriter, r *http.Request, s *session) {
+	id := r.PathValue("id")
+	back := "/filter/" + id
 	i, err := strconv.Atoi(r.FormValue("index"))
 	if err == nil {
 		err = a.store.UpdateFilter(func(f *FilterSettings) error {
-			if i < 0 || i >= len(f.Schedules) {
+			p := f.Policy(id)
+			if p == nil {
+				return errors.New("unknown filter")
+			}
+			if i < 0 || i >= len(p.Schedules) {
 				return errors.New("unknown schedule")
 			}
-			f.Schedules = append(f.Schedules[:i], f.Schedules[i+1:]...)
+			p.Schedules = append(p.Schedules[:i], p.Schedules[i+1:]...)
 			return nil
 		})
 	}
 	if err != nil {
-		redirectMsg(w, r, "/filter", "err", "Not removed: "+err.Error())
+		redirectMsg(w, r, back, "err", "Not removed: "+err.Error())
 		return
 	}
-	log.Printf("%s: %s removed schedule %d", clientIP(r), s.user, i+1)
-	redirectMsg(w, r, "/filter", "ok", "Schedule removed.")
+	log.Printf("%s: %s removed schedule %d from %s", clientIP(r), s.user, i+1, id)
+	redirectMsg(w, r, back, "ok", "Schedule removed.")
 }
 
 // --- Groups ------------------------------------------------------------------------------
 
+type groupsPageData struct {
+	Groups  []FilterGroup
+	Filters []FilterPolicy
+}
+
 func (a *app) groupsPage(w http.ResponseWriter, r *http.Request, s *session) {
-	p := a.store.Snapshot()
-	a.renderNav(w, r, s, "groups", "groups", "Groups", p.Filter.Groups)
+	f := a.store.Snapshot().Filter
+	a.renderNav(w, r, s, "groups", "groups", "Groups", groupsPageData{Groups: f.Groups, Filters: f.Policies})
 }
 
 func (a *app) groupAdd(w http.ResponseWriter, r *http.Request, s *session) {
@@ -129,7 +279,7 @@ func (a *app) groupAdd(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	g := FilterGroup{Name: r.FormValue("name"), Networks: cidrs, Users: users, Policy: r.FormValue("policy")}
 	err := a.store.UpdateFilter(func(f *FilterSettings) error {
-		if err := validateGroup(&g, f.Groups); err != nil {
+		if err := validateGroup(&g, f); err != nil {
 			return err
 		}
 		f.Groups = append(f.Groups, g)

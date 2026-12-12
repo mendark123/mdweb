@@ -219,7 +219,7 @@ func newApp(cfg config, store *Store) *app {
 	}
 	funcs["join"] = strings.Join
 	funcs["add"] = func(a, b int) int { return a + b }
-	for _, p := range []string{"login", "dashboard", "domains", "logs", "filter", "groups", "filterlog", "https"} {
+	for _, p := range []string{"login", "dashboard", "domains", "logs", "filters", "filter", "groups", "filterlog", "https"} {
 		a.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(webFS, "web/layout.html", "web/"+p+".html"))
 	}
 	return a
@@ -239,10 +239,13 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /domains/{list}/remove", a.auth.Require(a.domainsRemove))
 	mux.HandleFunc("GET /logs", a.auth.Require(a.logs))
 	mux.HandleFunc("GET /ca.crt", a.auth.Require(a.caCert))
-	mux.HandleFunc("GET /filter", a.auth.Require(a.filterPage))
-	mux.HandleFunc("POST /filter/settings", a.auth.Require(a.filterSettings))
-	mux.HandleFunc("POST /filter/schedules/add", a.auth.Require(a.scheduleAdd))
-	mux.HandleFunc("POST /filter/schedules/remove", a.auth.Require(a.scheduleRemove))
+	mux.HandleFunc("GET /filter", a.auth.Require(a.filtersPage))
+	mux.HandleFunc("POST /filter/create", a.auth.Require(a.filterCreate))
+	mux.HandleFunc("GET /filter/{id}", a.auth.Require(a.filterPage))
+	mux.HandleFunc("POST /filter/{id}/settings", a.auth.Require(a.filterSettings))
+	mux.HandleFunc("POST /filter/{id}/delete", a.auth.Require(a.filterDelete))
+	mux.HandleFunc("POST /filter/{id}/schedules/add", a.auth.Require(a.scheduleAdd))
+	mux.HandleFunc("POST /filter/{id}/schedules/remove", a.auth.Require(a.scheduleRemove))
 	mux.HandleFunc("GET /groups", a.auth.Require(a.groupsPage))
 	mux.HandleFunc("POST /groups/add", a.auth.Require(a.groupAdd))
 	mux.HandleFunc("POST /groups/remove", a.auth.Require(a.groupRemove))
@@ -313,6 +316,7 @@ type dashboardData struct {
 	Denied          int
 	FilterBlocks    int
 	Categories      int
+	Filters         int
 	LogErr          string
 }
 
@@ -332,7 +336,10 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, s *session) {
 		d.FilterBlocks = len(fb)
 	}
 	if p.Filter != nil {
-		d.Categories = len(p.Filter.Categories)
+		d.Filters = len(p.Filter.Policies)
+		if def := p.Filter.Policy(defaultPolicyID); def != nil {
+			d.Categories = len(def.Categories)
+		}
 	}
 	d.Requests = len(all)
 	for _, e := range all {

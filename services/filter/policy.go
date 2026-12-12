@@ -30,6 +30,8 @@ type Group struct {
 }
 
 type PolicySpec struct {
+	// Name is shown on the block page (the map key is the ID).
+	Name string `json:"name,omitempty"`
 	// Unrestricted disables all filtering for the policy.
 	Unrestricted    bool       `json:"unrestricted"`
 	BlockCategories []string   `json:"block_categories"`
@@ -87,6 +89,7 @@ type window struct {
 
 type compiledPolicy struct {
 	name         string
+	display      string
 	unrestricted bool
 	cats         []string
 	exts         map[string]bool
@@ -125,7 +128,10 @@ func normalizeHost(h string) string {
 }
 
 func compileSpec(name string, s *PolicySpec) (*compiledPolicy, error) {
-	cp := &compiledPolicy{name: name, unrestricted: s.Unrestricted, exts: map[string]bool{}}
+	cp := &compiledPolicy{name: name, display: s.Name, unrestricted: s.Unrestricted, exts: map[string]bool{}}
+	if cp.display == "" {
+		cp.display = name
+	}
 	cp.cats = uniq(s.BlockCategories)
 	for _, e := range s.BlockExtensions {
 		e = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(e), "."))
@@ -314,12 +320,13 @@ type Request struct {
 }
 
 type Decision struct {
-	Block    bool
-	Reason   string // human readable
-	Kind     string // "category", "domain", "file-type"
-	Category string
-	Policy   string
-	Group    string
+	Block      bool
+	Reason     string // human readable
+	Kind       string // "category", "domain", "file-type"
+	Category   string
+	Policy     string // ID
+	PolicyName string // shown to users
+	Group      string
 }
 
 func extensionOf(p string) string {
@@ -329,7 +336,7 @@ func extensionOf(p string) string {
 
 func (p *Policy) CheckRequest(r Request, cats *Categories) Decision {
 	cp, group := p.policyFor(r.ClientIP, r.User)
-	d := Decision{Policy: cp.name, Group: group}
+	d := Decision{Policy: cp.name, PolicyName: cp.display, Group: group}
 	if cp.unrestricted {
 		return d
 	}
@@ -366,7 +373,7 @@ func (p *Policy) CheckRequest(r Request, cats *Categories) Decision {
 // CheckResponse looks at the response content type and file name.
 func (p *Policy) CheckResponse(r Request, contentType, disposition string) Decision {
 	cp, group := p.policyFor(r.ClientIP, r.User)
-	d := Decision{Policy: cp.name, Group: group}
+	d := Decision{Policy: cp.name, PolicyName: cp.display, Group: group}
 	if cp.unrestricted {
 		return d
 	}

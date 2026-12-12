@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<h1>Web filters</h1>
+<p class="muted">A filter decides what is blocked: categories, file types, time-based rules and its own allowed and blocked sites. The <em>Default</em> filter applies to clients that match no group; assign the other filters to groups under <a href="/groups">Groups</a>. The global lists (<a href="/domains/blocked">Blocked</a>, <a href="/domains/allowed">Allowed</a>) apply to every filter.</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Filter</th><th>Categories</th><th>File types</th><th>Time rules</th><th>Sites (allowed / blocked)</th><th>Used by</th><th></th></tr></thead>
+    <tbody>
+    {{range .Filters}}
+      <tr>
+        <td><a href="/filter/{{.ID}}"><strong>{{.Name}}</strong></a>{{if .Description}}<br><span class="muted">{{.Description}}</span>{{end}}</td>
+        <td>{{len .Categories}}</td>
+        <td>{{len .Extensions}} ext. · {{len .MIME}} MIME</td>
+        <td>{{len .Schedules}}</td>
+        <td>{{len .Allowed}} / {{len .Blocked}}</td>
+        <td>{{if eq .ID "default"}}<span class="muted">everyone else</span>{{end}}{{range $i, $g := .Groups}}{{if $i}}, {{end}}{{$g}}{{end}}</td>
+        <td class="right">
+          <a class="button small" href="/filter/{{.ID}}">Edit</a>
+          {{if ne .ID "default"}}<form method="post" action="/filter/{{.ID}}/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <button type="submit" class="small danger">Delete</button></form>{{end}}
+        </td>
+      </tr>
+    {{end}}
+      <tr>
+        <td><strong>Unrestricted</strong><br><span class="muted">Built in: no web filtering</span></td>
+        <td colspan="6" class="muted">Antivirus, the global blocked list and DNS filtering still apply.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Create a filter</h2>
+  <form method="post" action="/filter/create" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Name <input name="name" required maxlength="48" placeholder="Accounting"></label>
+    <label>Description <input name="description" maxlength="200" placeholder="Optional"></label>
+    <label>Start from
+      <select name="copy_from">
+        <option value="">security categories only</option>
+        {{range .Filters}}<option value="{{.ID}}">a copy of "{{.Name}}"</option>{{end}}
+      </select></label>
+    <button type="submit">Create</button>
+  </form>
+</section>
+{{end}}
+{{end}}

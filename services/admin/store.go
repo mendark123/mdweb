@@ -57,6 +57,10 @@ func NewStore(dataDir, policyDir string, seedNoBump []string) (*Store, error) {
 		if err := s.saveLocked(); err != nil {
 			return nil, err
 		}
+	} else if s.policy.Filter.migrate() {
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.renderLocked(); err != nil {
 		return nil, err

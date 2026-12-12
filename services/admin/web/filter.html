@@ -1,31 +1,47 @@
 {{define "content"}}
 {{$csrf := .CSRF}}
 {{with .Data}}
-{{$s := .Settings}}
-<h1>Web filter</h1>
-<p class="muted">Applies to everyone in the <em>default</em> policy. Groups set to <em>unrestricted</em> (see <a href="/groups">Groups</a>) are not filtered. Changes take effect within a few seconds.</p>
+{{$f := .Filter}}
+<p><a href="/filter">&larr; All filters</a></p>
+<h1>{{$f.Name}}</h1>
+<p class="muted">{{if .IsDefault}}Applies to every client that matches no group.{{else if .Groups}}Used by the groups: {{range $i, $g := .Groups}}{{if $i}}, {{end}}{{$g}}{{end}}.{{else}}Not used by any group yet: assign it under <a href="/groups">Groups</a>.{{end}} Changes take effect within a few seconds.</p>
 
-<form method="post" action="/filter/settings" autocomplete="off">
+<form method="post" action="/filter/{{$f.ID}}/settings" autocomplete="off">
 <input type="hidden" name="csrf" value="{{$csrf}}">
+<section class="card">
+  <h2>Name</h2>
+  <div class="row wide"><label>Name <input name="name" required maxlength="48" value="{{$f.Name}}"></label>
+  <label>Description <input name="description" maxlength="200" value="{{$f.Description}}"></label></div>
+</section>
+
 <section class="card">
   <h2>Blocked categories</h2>
   {{if not .CatalogReady}}<p class="msg warn">The category lists have not been downloaded yet (the filter downloads them on first start). The names below are the usual ones; domain counts appear after the download.</p>{{end}}
   <div class="checks">
   {{range .Catalog.Categories}}
-    <label class="check"><input type="checkbox" name="category" value="{{.Name}}" {{if has $s.Categories .Name}}checked{{end}}> {{.Label}}{{if .Domains}} <span class="muted">({{.Domains}})</span>{{end}}</label>
+    <label class="check"><input type="checkbox" name="category" value="{{.Name}}" {{if has $f.Categories .Name}}checked{{end}}> {{.Label}}{{if .Domains}} <span class="muted">({{.Domains}})</span>{{end}}</label>
   {{end}}
   </div>
 </section>
 
 <section class="card">
   <h2>Blocked file types</h2>
-  <label>Extensions <span class="muted">(checked in the URL and in the download file name)</span>
-    <textarea name="extensions" rows="2" placeholder="exe msi scr bat cmd vbs ps1">{{join $s.Extensions " "}}</textarea></label>
+  <label>Extensions <span class="muted">(checked in the URL and in the download file name, for HTTP and decrypted HTTPS)</span>
+    <textarea name="extensions" rows="2" placeholder="exe msi scr bat cmd vbs ps1">{{join $f.Extensions " "}}</textarea></label>
   <label>MIME types <span class="muted">(a value ending in "/" blocks the whole type, e.g. video/)</span>
-    <textarea name="mime" rows="2" placeholder="application/x-msdownload application/x-msi">{{join $s.MIME " "}}</textarea></label>
+    <textarea name="mime" rows="2" placeholder="application/x-msdownload application/x-msi">{{join $f.MIME " "}}</textarea></label>
   <p class="muted">Do not block script types such as <code>js</code> or <code>application/javascript</code>: most websites would stop working.</p>
 </section>
-<button type="submit">Save categories and file types</button>
+
+<section class="card">
+  <h2>Sites for this filter</h2>
+  <p class="muted">For HTTP and HTTPS. A site and all its subdomains. <strong>Allowed</strong> sites skip every rule of this filter (categories, time rules and file types) but are still scanned by the antivirus. The global <a href="/domains/allowed">Allowed</a> and <a href="/domains/blocked">Blocked</a> lists apply as well.</p>
+  <div class="row wide">
+    <label>Allowed <textarea name="allowed" rows="4" placeholder="partner-site.com">{{join $f.Allowed "&#10;"}}</textarea></label>
+    <label>Blocked <textarea name="blocked" rows="4" placeholder="youtube.com">{{join $f.Blocked "&#10;"}}</textarea></label>
+  </div>
+</section>
+<button type="submit">Save</button>
 </form>
 
 <section class="card">
@@ -35,17 +51,17 @@
     <thead><tr><th>Days</th><th>From</th><th>To</th><th>Also blocked</th><th></th></tr></thead>
     <tbody>
     {{$labels := .CategoryLabel}}
-    {{range $i, $sc := $s.Schedules}}
+    {{range $i, $sc := $f.Schedules}}
       <tr><td>{{join $sc.Days ", "}}</td><td>{{$sc.From}}</td><td>{{$sc.To}}</td>
         <td>{{range $j, $c := $sc.Categories}}{{if $j}}, {{end}}{{index $labels $c}}{{end}}</td>
-        <td class="right"><form method="post" action="/filter/schedules/remove">
+        <td class="right"><form method="post" action="/filter/{{$f.ID}}/schedules/remove">
           <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="index" value="{{$i}}">
           <button type="submit" class="small danger">Remove</button></form></td></tr>
     {{else}}<tr><td colspan="5" class="muted">No time-based rules.</td></tr>{{end}}
     </tbody>
   </table>
   <h3>Add a rule</h3>
-  <form method="post" action="/filter/schedules/add" autocomplete="off">
+  <form method="post" action="/filter/{{$f.ID}}/schedules/add" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div class="checks days">{{range .Days}}<label class="check"><input type="checkbox" name="day" value="{{.}}"> {{.}}</label>{{end}}</div>
     <div class="row"><label>From <input name="from" type="time" value="09:00" required></label><label>To <input name="to" type="time" value="17:00" required></label></div>

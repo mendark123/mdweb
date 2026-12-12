@@ -327,11 +327,11 @@ func TestFilterPages(t *testing.T) {
 		t.Fatalf("default categories: %v", cats)
 	}
 	// page shows the catalog
-	if body := readBody(mustGet(t, c, srv.URL+"/filter")); !strings.Contains(body, "Adult content") || !strings.Contains(body, "(5)") {
+	if body := readBody(mustGet(t, c, srv.URL+"/filter/default")); !strings.Contains(body, "Adult content") || !strings.Contains(body, "(5)") {
 		t.Fatalf("filter page: %s", body)
 	}
 	// save settings
-	resp, _ = c.PostForm(srv.URL+"/filter/settings", url.Values{"csrf": {csrf}, "category": {"adult", "malware"},
+	resp, _ = c.PostForm(srv.URL+"/filter/default/settings", url.Values{"csrf": {csrf}, "category": {"adult", "malware"},
 		"extensions": {".EXE, msi *.scr"}, "mime": {"application/x-msdownload video/"}})
 	if body := readBody(resp); !strings.Contains(body, "Saved") {
 		t.Fatalf("save: %s", body)
@@ -341,7 +341,7 @@ func TestFilterPages(t *testing.T) {
 		t.Fatalf("policy after save: %v", d)
 	}
 	// invalid values are rejected and nothing changes
-	resp, _ = c.PostForm(srv.URL+"/filter/settings", url.Values{"csrf": {csrf}, "category": {"adult"}, "extensions": {"e x e!"}})
+	resp, _ = c.PostForm(srv.URL+"/filter/default/settings", url.Values{"csrf": {csrf}, "category": {"adult"}, "extensions": {"e x e!"}})
 	if body := readBody(resp); !strings.Contains(body, "Invalid values") {
 		t.Fatalf("invalid: %s", body)
 	}
@@ -349,18 +349,18 @@ func TestFilterPages(t *testing.T) {
 		t.Fatal("an invalid form must not change the policy")
 	}
 	// schedules
-	resp, _ = c.PostForm(srv.URL+"/filter/schedules/add", url.Values{"csrf": {csrf}, "day": {"mon", "fri"}, "from": {"09:00"}, "to": {"17:00"}, "schedule_category": {"social_networks"}})
+	resp, _ = c.PostForm(srv.URL+"/filter/default/schedules/add", url.Values{"csrf": {csrf}, "day": {"mon", "fri"}, "from": {"09:00"}, "to": {"17:00"}, "schedule_category": {"social_networks"}})
 	if body := readBody(resp); !strings.Contains(body, "Schedule added") || !strings.Contains(body, "Social networks") {
 		t.Fatalf("schedule add: %s", body)
 	}
-	resp, _ = c.PostForm(srv.URL+"/filter/schedules/add", url.Values{"csrf": {csrf}, "day": {"mon"}, "from": {"9"}, "to": {"17:00"}, "schedule_category": {"games"}})
+	resp, _ = c.PostForm(srv.URL+"/filter/default/schedules/add", url.Values{"csrf": {csrf}, "day": {"mon"}, "from": {"9"}, "to": {"17:00"}, "schedule_category": {"games"}})
 	if body := readBody(resp); !strings.Contains(body, "HH:MM") {
 		t.Fatalf("bad schedule: %s", body)
 	}
 	if s := def()["schedules"].([]any); len(s) != 1 {
 		t.Fatalf("schedules: %v", s)
 	}
-	c.PostForm(srv.URL+"/filter/schedules/remove", url.Values{"csrf": {csrf}, "index": {"0"}})
+	c.PostForm(srv.URL+"/filter/default/schedules/remove", url.Values{"csrf": {csrf}, "index": {"0"}})
 	if _, ok := def()["schedules"]; ok {
 		t.Fatal("schedule not removed")
 	}
@@ -417,7 +417,7 @@ func TestFilterPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := s2.Snapshot(); len(p.Filter.Categories) != 2 || len(p.Filter.Groups) != 1 {
+	if p := s2.Snapshot(); len(p.Filter.Policy("default").Categories) != 2 || len(p.Filter.Groups) != 1 {
 		t.Fatalf("after restart: %+v", p.Filter)
 	}
 }
@@ -525,5 +525,127 @@ func TestSeedAllowed(t *testing.T) {
 	s3.SeedAllowed(defaultAllowed)
 	if p := s3.Snapshot(); len(p.Allowed) == 0 || len(p.Blocked) != 1 {
 		t.Fatalf("migration: %+v", p)
+	}
+}
+
+func TestMultipleFilters(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SeedAllowed([]string{"windowsupdate.com"})
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: dir,
+		catalogPath: filepath.Join(dir, "c.json"), filterLog: filepath.Join(dir, "b.log"), caPublic: filepath.Join(dir, "ca.crt")}, store)
+	srv := httptest.NewTLSServer(a.routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := srv.Client()
+	c.Jar = jar
+	resp, _ := c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"long-password-123"}})
+	csrf := between(readBody(resp), `name="csrf" value="`, `"`)
+	policies := func() map[string]any {
+		b, _ := os.ReadFile(filepath.Join(dir, "filter", "policy.json"))
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		return m["policies"].(map[string]any)
+	}
+
+	// the list shows Default and Unrestricted
+	if body := readBody(mustGet(t, c, srv.URL+"/filter")); !strings.Contains(body, "Default") || !strings.Contains(body, "Unrestricted") {
+		t.Fatalf("list: %s", body)
+	}
+	// create "Accounting" (Romanian letters in the name are fine) from scratch
+	resp, _ = c.PostForm(srv.URL+"/filter/create", url.Values{"csrf": {csrf}, "name": {"Contabilitate și HR"}, "description": {"2nd floor"}})
+	body := readBody(resp)
+	if !strings.Contains(body, "Filter created") || resp.Request.URL.Path != "/filter/contabilitate-si-hr" {
+		t.Fatalf("create: %s %s", resp.Request.URL, body)
+	}
+	// edit it: categories, file types, its own sites
+	resp, _ = c.PostForm(srv.URL+"/filter/contabilitate-si-hr/settings", url.Values{"csrf": {csrf}, "name": {"Contabilitate și HR"},
+		"category": {"social_networks", "games"}, "extensions": {"exe"}, "allowed": {"facebook.com/business"}, "blocked": {"youtube.com\nhttps://www.netflix.com/x"}})
+	if body = readBody(resp); !strings.Contains(body, "Saved") {
+		t.Fatalf("save: %s", body)
+	}
+	p := policies()["contabilitate-si-hr"].(map[string]any)
+	if fmt.Sprint(p["block_categories"]) != "[games social_networks]" || fmt.Sprint(p["block_domains"]) != "[www.netflix.com youtube.com]" ||
+		fmt.Sprint(p["allow_domains"]) != "[facebook.com windowsupdate.com]" {
+		t.Fatalf("rendered: %v", p)
+	}
+	// duplicate name and reserved name are refused
+	for _, n := range []string{"contabilitate și hr", "Unrestricted", "<x>"} {
+		resp, _ = c.PostForm(srv.URL+"/filter/create", url.Values{"csrf": {csrf}, "name": {n}})
+		if body = readBody(resp); !strings.Contains(body, "Not created") {
+			t.Fatalf("name %q should be refused: %s", n, body)
+		}
+	}
+	// copy it
+	resp, _ = c.PostForm(srv.URL+"/filter/create", url.Values{"csrf": {csrf}, "name": {"Guests"}, "copy_from": {"contabilitate-si-hr"}})
+	readBody(resp)
+	if g := policies()["guests"].(map[string]any); fmt.Sprint(g["block_categories"]) != "[games social_networks]" {
+		t.Fatalf("copy: %v", g)
+	}
+	// assign to a group; a filter in use cannot be deleted
+	resp, _ = c.PostForm(srv.URL+"/groups/add", url.Values{"csrf": {csrf}, "name": {"Accounting"}, "networks": {"10.0.7.0/24"}, "policy": {"contabilitate-si-hr"}})
+	if body = readBody(resp); !strings.Contains(body, "Group added") || !strings.Contains(body, "Contabilitate și HR") {
+		t.Fatalf("group: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/groups/add", url.Values{"csrf": {csrf}, "name": {"X"}, "networks": {"10.0.8.0/24"}, "policy": {"nope"}})
+	if body = readBody(resp); !strings.Contains(body, "unknown filter") {
+		t.Fatalf("unknown filter: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/filter/contabilitate-si-hr/delete", url.Values{"csrf": {csrf}})
+	if body = readBody(resp); !strings.Contains(body, "used by the groups Accounting") {
+		t.Fatalf("delete in use: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/filter/default/delete", url.Values{"csrf": {csrf}})
+	if body = readBody(resp); !strings.Contains(body, "cannot be deleted") {
+		t.Fatalf("delete default: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/filter/guests/delete", url.Values{"csrf": {csrf}})
+	if body = readBody(resp); !strings.Contains(body, "Filter deleted") {
+		t.Fatalf("delete: %s", body)
+	}
+	if _, ok := policies()["guests"]; ok {
+		t.Fatal("deleted filter still rendered")
+	}
+	if _, ok := policies()["unrestricted"]; !ok {
+		t.Fatal("unrestricted must always be rendered")
+	}
+	// unknown filter page
+	if resp, _ = c.Get(srv.URL + "/filter/nope"); resp.StatusCode != 404 {
+		t.Fatalf("unknown filter page: %d", resp.StatusCode)
+	}
+	// schedules on a named filter
+	c.PostForm(srv.URL+"/filter/contabilitate-si-hr/schedules/add", url.Values{"csrf": {csrf}, "day": {"mon"}, "from": {"09:00"}, "to": {"12:00"}, "schedule_category": {"shopping"}})
+	if p := policies()["contabilitate-si-hr"].(map[string]any); len(p["schedules"].([]any)) != 1 {
+		t.Fatalf("schedule: %v", p)
+	}
+	if dst := os.Getenv("MDWEB_DUMP_POLICY_MULTI"); dst != "" {
+		b, _ := os.ReadFile(filepath.Join(dir, "filter", "policy.json"))
+		os.WriteFile(dst, b, 0o644)
+	}
+}
+
+func TestMigrateSingleFilter(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "data"), 0o700)
+	old := `{"blocked":["example.org"],"filter":{"categories":["malware","social_networks"],"extensions":["exe"],"schedules":[{"days":["mon"],"from":"09:00","to":"10:00","categories":["games"]}],"groups":[{"name":"IT","networks":["10.0.5.0/24"],"policy":"unrestricted"}]}}`
+	os.WriteFile(filepath.Join(dir, "data", "policy.json"), []byte(old), 0o600)
+	s, err := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := s.Snapshot().Filter
+	def := f.Policy("default")
+	if def == nil || fmt.Sprint(def.Categories) != "[malware social_networks]" || fmt.Sprint(def.Extensions) != "[exe]" || len(def.Schedules) != 1 {
+		t.Fatalf("migration: %+v", f)
+	}
+	if f.Categories != nil || len(f.Groups) != 1 {
+		t.Fatalf("legacy fields must be cleared, groups kept: %+v", f)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "data", "policy.json"))
+	if !strings.Contains(string(b), `"policies"`) {
+		t.Fatalf("migration must be saved: %s", b)
 	}
 }

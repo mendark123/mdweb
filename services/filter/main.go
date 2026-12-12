@@ -210,13 +210,13 @@ h1{margin:0 0 8px;font-size:24px;color:#b42318}p{line-height:1.5}
 <p>{{.Reason}}</p>
 <div class="url">{{.URL}}</div>
 <p>If you need this page for work, please contact your IT department.</p>
-<div class="meta">{{if .Client}}IP: {{.Client}} &middot; {{end}}{{if .User}}User: {{.User}} &middot; {{end}}Policy: {{.Policy}} &middot; {{.Time}} &middot; mdweb</div>
+<div class="meta">{{if .Client}}IP: {{.Client}} &middot; {{end}}{{if .User}}User: {{.User}} &middot; {{end}}Filter: {{.Policy}} &middot; {{.Time}} &middot; mdweb</div>
 </div></body></html>`))
 
 func blockResponse(d Decision, u string, r Request) *BlockResponse {
 	var buf bytes.Buffer
 	data := map[string]string{
-		"Reason": d.Reason, "URL": u, "User": normalizeUser(r.User), "Policy": d.Policy,
+		"Reason": d.Reason, "URL": u, "User": normalizeUser(r.User), "Policy": d.PolicyName,
 		"Time": r.Time.Format("2006-01-02 15:04:05"),
 	}
 	if r.ClientIP != nil {
