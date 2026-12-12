@@ -24,6 +24,14 @@ var webFS embed.FS
 
 // Domains excluded from decryption by default: banks, payment services, public
 // institutions and updates with pinned certificates. Editable from the UI.
+// Sites never blocked by the web filter by default: operating system updates,
+// which download .exe/.msi files (often over plain HTTP). The antivirus still
+// scans them. Editable from the UI ("Allowed").
+var defaultAllowed = []string{
+	"windowsupdate.com", "update.microsoft.com", "delivery.mp.microsoft.com",
+	"download.microsoft.com", "officecdn.microsoft.com", "swcdn.apple.com",
+}
+
 var defaultNoBump = []string{
 	"paypal.com", "revolut.com", "wise.com", "stripe.com",
 	"windowsupdate.com", "update.microsoft.com", "delivery.mp.microsoft.com",
@@ -141,6 +149,9 @@ func main() {
 
 	store, err := NewStore(cfg.dataDir, cfg.policyDir, defaultNoBump)
 	if err != nil {
+		log.Fatalf("store: %v", err)
+	}
+	if err := store.SeedAllowed(defaultAllowed); err != nil {
 		log.Fatalf("store: %v", err)
 	}
 

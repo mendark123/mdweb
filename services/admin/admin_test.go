@@ -496,3 +496,34 @@ func TestNoStoreHeader(t *testing.T) {
 		t.Fatal("static files may be cached")
 	}
 }
+
+func TestSeedAllowed(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	if err := s.SeedAllowed(defaultAllowed); err != nil {
+		t.Fatal(err)
+	}
+	if p := s.Snapshot(); len(p.Allowed) != len(defaultAllowed) {
+		t.Fatalf("seed: %v", p.Allowed)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "filter", "policy.json"))
+	if !strings.Contains(string(b), "windowsupdate.com") {
+		t.Fatalf("allowed sites must reach the filter policy: %s", b)
+	}
+	// a list the user emptied stays empty after a restart
+	for _, d := range s.Snapshot().Allowed {
+		s.Remove("allowed", d)
+	}
+	s2, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	s2.SeedAllowed(defaultAllowed)
+	if p := s2.Snapshot(); len(p.Allowed) != 0 {
+		t.Fatalf("an emptied list must not be re-seeded: %v", p.Allowed)
+	}
+	// an existing install with "allowed": null gets the defaults
+	os.WriteFile(filepath.Join(dir, "data", "policy.json"), []byte(`{"blocked":["example.org"],"allowed":null}`), 0o600)
+	s3, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	s3.SeedAllowed(defaultAllowed)
+	if p := s3.Snapshot(); len(p.Allowed) == 0 || len(p.Blocked) != 1 {
+		t.Fatalf("migration: %+v", p)
+	}
+}

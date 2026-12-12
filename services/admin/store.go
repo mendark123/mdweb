@@ -112,7 +112,7 @@ func (s *Store) Remove(name, domain string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	l := s.list(name)
-	out := (*l)[:0]
+	out := make([]string, 0, len(*l)) // never nil: an emptied list stays empty
 	for _, d := range *l {
 		if d != domain {
 			out = append(out, d)
@@ -186,6 +186,18 @@ func (s *Store) renderLocked() error {
 		return err
 	}
 	return s.renderFilterLocked()
+}
+
+// SeedAllowed fills the allowed list with defaults if it has never been set
+// (a list emptied by the user is kept empty).
+func (s *Store) SeedAllowed(defaults []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.policy.Allowed != nil {
+		return nil
+	}
+	s.policy.Allowed = normalizeList(defaults)
+	return s.commitLocked()
 }
 
 // SetBumpNets replaces the list of networks whose HTTPS is decrypted.
