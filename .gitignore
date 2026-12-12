@@ -1,0 +1,21 @@
+# Setări locale și secrete
+.env
+*.keytab
+*.key
+*.pem
+!**/examples/*.pem
+
+# Date generate
+/data/
+/generated/
+
+# Build
+/services/filter/bin/
+/services/admin/node_modules/
+__pycache__/
+*.pyc
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
