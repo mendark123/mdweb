@@ -19,7 +19,7 @@
   <p>The page you are trying to open is blocked by the internet usage policy.</p>
   <div class="url">%U</div>
   <p>If you need this page for work, please contact your IT department.</p>
-  <div class="meta">IP: %i &middot; %T &middot; mdweb</div>
+  <div class="meta">IP: %i &middot; %t &middot; mdweb</div>
 </div>
 </body>
 </html>

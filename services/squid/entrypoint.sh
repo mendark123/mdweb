@@ -8,6 +8,11 @@ CA_PUBLIC_DIR=/var/lib/mdweb/ca-public
 CONF=/etc/squid/squid.conf
 INTERVAL=${MDWEB_RELOAD_INTERVAL:-5}
 
+# Local time for logs and error pages
+if [ -n "${MDWEB_TIMEZONE:-}" ] && [ -e "/usr/share/zoneinfo/$MDWEB_TIMEZONE" ]; then
+  export TZ="$MDWEB_TIMEZONE"
+fi
+
 log() { echo "[mdweb-squid] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 mkdir -p "$SSL_DIR/private" "$CA_PUBLIC_DIR" /var/log/mdweb/squid /var/spool/squid /run/squid

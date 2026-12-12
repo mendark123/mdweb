@@ -32,7 +32,7 @@ RUN set -e; ok=""; \
 # ---- runtime ---------------------------------------------------------------
 FROM debian:trixie-slim
 RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends c-icap \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends c-icap tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && (getent group icap || groupadd -r icap) \
  && (getent passwd icap || useradd -r -g icap -d /nonexistent -s /usr/sbin/nologin icap)

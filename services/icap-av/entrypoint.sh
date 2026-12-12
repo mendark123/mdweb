@@ -2,6 +2,8 @@
 # Generates the c-icap and SquidClamav configuration from environment variables and starts c-icap.
 set -eu
 
+[ -z "${MDWEB_TIMEZONE:-}" ] || [ ! -e "/usr/share/zoneinfo/$MDWEB_TIMEZONE" ] || export TZ="$MDWEB_TIMEZONE"
+
 log() { echo "[mdweb-icap-av] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 CLAMAV_HOST=${MDWEB_CLAMAV_HOST:-clamav}

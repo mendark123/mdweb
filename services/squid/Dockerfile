@@ -11,7 +11,7 @@ FROM debian:trixie-slim
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      squid-openssl openssl ca-certificates procps \
+      squid-openssl openssl ca-certificates procps tzdata \
  && rm -rf /var/lib/apt/lists/*
 
 # Error pages: copy the standard templates and add the mdweb block page

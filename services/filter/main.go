@@ -67,6 +67,7 @@ func loadConfig() config {
 		loc = time.UTC
 	}
 	c.timezone = loc
+	time.Local = loc // block page and log times
 	return c
 }
 
