@@ -361,6 +361,11 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("[mdweb-filter] ")
 	cfg := loadConfig()
+	if env("MDWEB_ROLE", "filter") == "blockpage" {
+		log.SetPrefix("[mdweb-blockpage] ")
+		blockPageMain(cfg)
+		return
+	}
 	f := &filter{cfg: cfg}
 
 	if err := os.MkdirAll(cfg.listsDir, 0o755); err != nil {
@@ -430,4 +435,30 @@ func (f *filter) checkAPI() http.Handler {
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return mux
+}
+
+// blockPageMain runs the DNS block page (same image, MDWEB_ROLE=blockpage).
+func blockPageMain(cfg config) {
+	f := &filter{cfg: cfg}
+	if err := os.MkdirAll(filepath.Dir(cfg.logPath), 0o755); err == nil {
+		// a separate file: two processes must not write the same log
+		p := filepath.Join(filepath.Dir(cfg.logPath), "dns-blocked.log")
+		f.cfg.logPath = p
+		if lf, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			f.logF = lf
+		}
+	}
+	logf := func(r *http.Request, host string) {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		client, _, _ := net.SplitHostPort(r.RemoteAddr)
+		req := Request{Host: host, ClientIP: net.ParseIP(client), Time: time.Now()}
+		f.logBlock(req, Decision{Block: true, Kind: "dns", Reason: "Blocked by the DNS filter.", Policy: "dns", Group: "-"}, scheme+"://"+host+r.URL.RequestURI())
+	}
+	ssl := env("MDWEB_CA_DIR", "/var/lib/mdweb/ssl/private")
+	err := runBlockPage(env("MDWEB_BLOCKPAGE_HTTP", ":8080"), env("MDWEB_BLOCKPAGE_HTTPS", ":8443"),
+		filepath.Join(ssl, "ca.crt"), filepath.Join(ssl, "ca.key"), logf)
+	log.Fatal(err)
 }

@@ -36,6 +36,10 @@ if [ ! -d "$SSL_DIR/certdb" ]; then
   /usr/lib/squid/security_file_certgen -c -s "$SSL_DIR/certdb" -M "${SQUID_SSL_CERT_CACHE_MB:-16}MB"
 fi
 
+# Squid trusts the public CAs and the mdweb CA for its own outgoing connections
+# (the DNS block page uses certificates signed by the mdweb CA).
+cat /etc/ssl/certs/ca-certificates.crt "$SSL_DIR/private/ca.crt" > /etc/squid/outgoing-ca.pem
+
 chown -R proxy:proxy "$SSL_DIR" /var/log/mdweb/squid /var/spool/squid /run/squid
 chmod 0700 "$SSL_DIR/private"
 chmod 0600 "$SSL_DIR/private/ca.key" "$SSL_DIR/private/ca.pem"

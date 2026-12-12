@@ -33,8 +33,8 @@ With `MDWEB_MODE=gateway`, the `gateway` container (host network, privileged) lo
 
 ### Technitium DNS
 - Uses the official `technitium/dns-server` image.
-- Configured by `mdweb-admin` through its HTTP API: block lists, allowed and blocked domains, per-subnet rules.
-- Its own console (port 5380) remains available for advanced settings and is exposed only on the management network.
+- Configured by `mdweb-admin` through its HTTP API: the global blocked and allowed domains, the blocking answer and the console's HTTPS setting.
+- Its own console remains available for advanced settings: `https://MGMT_IP:53443` (self-signed certificate). Plain HTTP (5380) is reachable only from the server itself.
 
 ### Squid
 - Image built by the project (`services/squid`) with OpenSSL support for SSL-Bump.
@@ -52,6 +52,11 @@ With `MDWEB_MODE=gateway`, the `gateway` container (host network, privileged) lo
 - Blocks are written to `/var/log/mdweb/filter/blocked.log` (JSON lines), shown in the admin UI.
 - Planned: HTML analysis with weighted phrases (stage 4), enforced Safe Search (stage 4), AD group policies (stage 3).
 - If the filter does not answer, Squid lets traffic through by default (`MDWEB_FILTER_FAIL_OPEN=true`).
+
+### Block page for DNS (`mdweb-blockpage`)
+- Technitium answers blocked domains with `MDWEB_LISTEN_IP` (`blockingType=CustomAddress`, set by `mdweb-admin` through the API). The browser then connects to mdweb itself.
+- The block page service (same image as the filter, `MDWEB_ROLE=blockpage`) answers on ports 80 and 443. For HTTPS it creates certificates for the requested names, signed by the mdweb CA. Clients that trust the CA see the block page; the others get a certificate warning, and the site stays blocked.
+- Background requests (images, scripts: mostly ads) get an empty answer. Page views are logged and shown under **Logs > Web filter and DNS blocks**.
 
 ### Antivirus
 - `c-icap` + `SquidClamav` as an ICAP service, using `clamd` from the official `clamav/clamav` image.

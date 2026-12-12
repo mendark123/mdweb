@@ -396,6 +396,32 @@ type FilterBlock struct {
 	Policy   string    `json:"policy"`
 }
 
+// tailFilterLogs merges the web filter and DNS block page logs, newest first.
+func tailFilterLogs(paths []string, maxBytes int64, query string, limit int) ([]FilterBlock, error) {
+	var all []FilterBlock
+	var firstErr error
+	ok := false
+	for _, p := range paths {
+		e, err := tailFilterLog(p, maxBytes, query, limit)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		ok = true
+		all = append(all, e...)
+	}
+	if !ok {
+		return nil, firstErr
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Time.After(all[j].Time) })
+	if len(all) > limit {
+		all = all[:limit]
+	}
+	return all, nil
+}
+
 func tailFilterLog(p string, maxBytes int64, query string, limit int) ([]FilterBlock, error) {
 	lines, err := tailLines(p, maxBytes)
 	if err != nil {

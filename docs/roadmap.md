@@ -15,8 +15,10 @@
 - [x] Proxy block page
 - [x] Install script for EL9, EL10, Debian and Ubuntu
 - [x] Full test on a live server (AlmaLinux 10, explicit proxy)
-- [ ] Block page for DNS as well (today DNS returns a blocked answer: 0.0.0.0 or NXDOMAIN)
-- [ ] Custom "virus found" page
+- [x] Block page for DNS as well (Technitium answers blocked domains with the mdweb address)
+- [x] Custom "threat detected" page
+- [x] Global allowed list also in DNS (Technitium allowed zone)
+- [x] Technitium console on HTTPS (port 53443), HTTP only locally
 
 ## Stage 2: content filter (`mdweb-filter`) ✅ (tested on AlmaLinux 10)
 - [x] ICAP server in Go (REQMOD/RESPMOD, preview, 204, keep-alive)
@@ -26,7 +28,7 @@
 - [x] Groups by network/IP or user name, with `default` or `unrestricted` policy
 - [x] Time-based rules (also across midnight)
 - [x] Block page with the reason, and a log of web filter blocks in the admin UI
-- [ ] Several custom policies (not only `default` / `unrestricted`)
+- [x] Several named filters (policies) with their own categories, file types, schedules and sites
 
 ## Stage 3: Active Directory
 - [ ] Kerberos in Squid (keytab, `negotiate_kerberos_auth`), LDAP as fallback

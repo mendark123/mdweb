@@ -114,8 +114,10 @@ On the client, `curl -I http://example.com` must go through mdweb (it appears un
 | 3128/tcp | proxy | LAN clients |
 | 3129, 3130/tcp | transparent proxy (gateway mode, redirected traffic only) | LAN clients |
 | 53/udp+tcp | DNS | LAN clients |
+| 80, 443/tcp | block page for domains blocked in DNS | LAN clients |
 | 8443/tcp | admin UI | administrators only |
-| 5380/tcp | Technitium console | administrators only |
+| 53443/tcp | Technitium console (HTTPS) | administrators only |
+| 5380/tcp | Technitium console (HTTP), on 127.0.0.1 only | the server itself |
 
 ## 7. Network firewall
 
@@ -146,10 +148,10 @@ curl -I -x http://IP:3128 --cacert mdweb-ca.crt https://example.com
 curl -v -x http://IP:3128 --cacert mdweb-ca.crt https://example.com 2>&1 | grep -i issuer
 ```
 
-**Antivirus**, with the EICAR test file (harmless, detected by every antivirus):
+**Antivirus**, with the EICAR test file (harmless, detected by every antivirus). The domain is on the public DNS block lists, so first add `secure.eicar.org` under **Allowed** (it is then allowed in DNS too), and remove it after the test:
 ```bash
 curl -x http://IP:3128 --cacert mdweb-ca.crt https://secure.eicar.org/eicar.com.txt
-# You must get the "virus found" page, not the file contents.
+# You must get the "Threat detected" page, not the file contents.
 docker compose logs icap-av | tail
 ```
 
@@ -159,18 +161,20 @@ curl -s -x http://IP:3128 http://example.org | grep -o "Access blocked"
 dig @IP example.org     # also blocked in DNS (0.0.0.0 or NXDOMAIN)
 ```
 
-**Web filter, category:** under **Web filter**, tick *Social networks* and save. Wait until the filter has downloaded the lists (`docker compose logs filter` shows `categories: loaded ...`), then:
+**Web filter, category:** under **Web filters**, open *Default*, tick *Social networks* and save. Wait until the filter has downloaded the lists (`docker compose logs filter` shows `categories: loaded ...`), then:
 ```bash
 curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://www.facebook.com/ | grep -o "Access blocked"
 ```
 Blocks appear under **Logs > Web filter blocks**.
 
-**Web filter, file type:** add `exe` under *Blocked file types*, then:
+**Web filter, file type:** in the *Default* filter, add `exe` under *Blocked file types*, then:
 ```bash
 curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe | grep -o "not allowed"
 ```
 
-**Groups:** under **Groups**, add your own IP address with the *unrestricted* policy; the two requests above must now pass.
+**Groups and filters:** under **Web filters**, create a filter (e.g. *Test*) without *Social networks*. Under **Groups**, add your own IP address with that filter: `facebook.com` must now open, while the other rules of *Test* apply. With the *Unrestricted* filter, nothing is filtered (the antivirus still applies).
+
+**Block page for DNS:** a domain from the public block lists, opened in the browser, must show "This site is blocked by the DNS filter" (for HTTPS, if the client trusts the mdweb CA). Check that the DNS answer is the mdweb address: `nslookup doubleclick.net IP`. These blocks appear under **Logs > Web filter and DNS blocks**.
 
 **HTTPS exception:** for a domain listed under **HTTPS exceptions** (e.g. `paypal.com`), the certificate issuer must be the original one, not mdweb. Add your local banks and government sites to this list.
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -409,10 +410,14 @@ type filterLogData struct {
 
 func (a *app) filterLogPage(w http.ResponseWriter, r *http.Request, s *session) {
 	q := r.URL.Query().Get("q")
-	entries, err := tailFilterLog(a.cfg.filterLog, 8<<20, q, 500)
+	entries, err := tailFilterLogs([]string{a.cfg.filterLog, a.dnsBlockLog()}, 8<<20, q, 500)
 	d := filterLogData{Query: q, Entries: entries}
 	if err != nil {
 		d.Err = "No web filter blocks recorded yet."
 	}
 	a.renderNav(w, r, s, "filterlog", "logs", "Web filter blocks", d)
+}
+
+func (a *app) dnsBlockLog() string {
+	return filepath.Join(filepath.Dir(a.cfg.filterLog), "dns-blocked.log")
 }

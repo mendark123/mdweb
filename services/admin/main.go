@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -169,7 +170,7 @@ func main() {
 			default:
 			}
 		}
-		go RunSync(ctx, a.dns, store, trigger)
+		go RunSync(ctx, a.dns, store, trigger, dnsSettings())
 	} else {
 		log.Print("MDWEB_DNS_ADMIN_PASSWORD is not set: Technitium synchronization is disabled")
 	}
@@ -332,7 +333,7 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, s *session) {
 	if err != nil {
 		d.LogErr = "Squid logs are not available yet."
 	}
-	if fb, err := tailFilterLog(a.cfg.filterLog, 2<<20, "", 100000); err == nil {
+	if fb, err := tailFilterLogs([]string{a.cfg.filterLog, a.dnsBlockLog()}, 2<<20, "", 100000); err == nil {
 		d.FilterBlocks = len(fb)
 	}
 	if p.Filter != nil {
@@ -367,7 +368,7 @@ func listInfo(list string) (heading, desc string, ok bool) {
 	case "blocked":
 		return "Blocked domains", "Blocked both in DNS (Technitium) and in the proxy. A domain includes all of its subdomains.", true
 	case "allowed":
-		return "Allowed sites", "Never blocked by the web filter (categories and file types). Use it for sites that are wrongly categorized. Domains on the blocked list are still blocked.", true
+		return "Allowed sites", "For every filter and every client, for HTTP and HTTPS: never blocked by the web filter (categories, time rules, file types) nor by the DNS block lists. The antivirus still scans them, and domains on the blocked list are still blocked. To allow a site for one filter only, use that filter's own list under Web filters.", true
 	case "nobump":
 		return "HTTPS inspection exceptions", "These domains pass through the proxy without decryption (banking, health, public institutions, apps with pinned certificates). The antivirus and the content filter cannot analyze them.", true
 	}
@@ -468,4 +469,34 @@ func listPage(list string) string {
 		return "/https"
 	}
 	return "/domains/" + list
+}
+
+// dnsSettings are applied to Technitium once at start-up:
+//   - blocked domains resolve to the mdweb address, where the DNS block page
+//     is served (MDWEB_DNS_BLOCK_PAGE, needs a specific MDWEB_LISTEN_IP);
+//   - the web console also listens on HTTPS, port 53443 (MDWEB_DNS_CONSOLE_TLS).
+func dnsSettings() url.Values {
+	v := url.Values{}
+	isTrue := func(k string) bool {
+		switch strings.ToLower(env(k, "true")) {
+		case "false", "0", "no", "off":
+			return false
+		}
+		return true
+	}
+	if isTrue("MDWEB_DNS_BLOCK_PAGE") {
+		ip := env("MDWEB_LISTEN_IP", "")
+		if parsed := net.ParseIP(ip); parsed != nil && !parsed.IsUnspecified() && !parsed.IsLoopback() {
+			v.Set("blockingType", "CustomAddress")
+			v.Set("customBlockingAddresses", ip)
+		} else {
+			log.Print("DNS block page: MDWEB_LISTEN_IP is not a specific address; blocked domains keep the default DNS answer")
+		}
+	}
+	if isTrue("MDWEB_DNS_CONSOLE_TLS") {
+		v.Set("webServiceEnableTls", "true")
+		v.Set("webServiceTlsPort", "53443")
+		v.Set("webServiceUseSelfSignedTlsCertificate", "true")
+	}
+	return v
 }

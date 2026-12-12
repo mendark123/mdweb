@@ -37,6 +37,8 @@ RUN apt-get update \
  && (getent group icap || groupadd -r icap) \
  && (getent passwd icap || useradd -r -g icap -d /nonexistent -s /usr/sbin/nologin icap)
 COPY --from=build /out/ /opt/mdweb/
+# mdweb "threat detected" page (variables: %huo = URL, %mn = threat name)
+COPY templates/MALWARE_FOUND /opt/mdweb/templates/squidclamav/en/MALWARE_FOUND
 COPY entrypoint.sh /opt/mdweb/entrypoint.sh
 RUN chmod 0755 /opt/mdweb/entrypoint.sh
 EXPOSE 1344

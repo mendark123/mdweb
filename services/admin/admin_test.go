@@ -91,9 +91,11 @@ func TestStoreRendersSquidFiles(t *testing.T) {
 
 // fakeTechnitium mimics the Technitium blocked zone API.
 type fakeTechnitium struct {
-	mu      sync.Mutex
-	blocked map[string]bool
-	calls   []string
+	mu       sync.Mutex
+	blocked  map[string]bool
+	allowed  map[string]bool
+	calls    []string
+	settings url.Values
 }
 
 func (f *fakeTechnitium) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +129,21 @@ func (f *fakeTechnitium) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/blocked/delete":
 		delete(f.blocked, r.FormValue("domain"))
 		ok(nil)
+	case "/api/allowed/import":
+		if f.allowed == nil {
+			f.allowed = map[string]bool{}
+		}
+		for _, d := range strings.Split(r.FormValue("allowedZones"), ",") {
+			f.allowed[d] = true
+		}
+		ok(nil)
+	case "/api/allowed/delete":
+		delete(f.allowed, r.FormValue("domain"))
+		ok(nil)
 	case "/api/user/logout":
+		ok(nil)
+	case "/api/settings/set":
+		f.settings = r.Form
 		ok(nil)
 	default:
 		http.NotFound(w, r)
@@ -647,5 +663,57 @@ func TestMigrateSingleFilter(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "data", "policy.json"))
 	if !strings.Contains(string(b), `"policies"`) {
 		t.Fatalf("migration must be saved: %s", b)
+	}
+}
+
+func TestTechnitiumSyncZones(t *testing.T) {
+	fake := &fakeTechnitium{blocked: map[string]bool{}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	tc := NewTechnitium(srv.URL, "admin", "secret")
+	out, err := tc.SyncZones(context.Background(), map[string][2][]string{
+		zoneBlocked: {{"bad.com"}, nil},
+		zoneAllowed: {{"windowsupdate.com", "eicar.org"}, nil},
+	})
+	if err != nil || len(out[zoneBlocked]) != 1 || len(out[zoneAllowed]) != 2 || !fake.allowed["eicar.org"] || !fake.blocked["bad.com"] {
+		t.Fatalf("sync: %v %v %v %v", out, err, fake.allowed, fake.blocked)
+	}
+	logins := 0
+	for _, c := range fake.calls {
+		if c == "/api/user/login" {
+			logins++
+		}
+	}
+	if logins != 1 {
+		t.Fatalf("one login for both zones, got %d", logins)
+	}
+	out, err = tc.SyncZones(context.Background(), map[string][2][]string{
+		zoneBlocked: {{"bad.com"}, out[zoneBlocked]},
+		zoneAllowed: {{"windowsupdate.com"}, out[zoneAllowed]},
+	})
+	if err != nil || fake.allowed["eicar.org"] || !fake.allowed["windowsupdate.com"] || len(out[zoneAllowed]) != 1 {
+		t.Fatalf("removal: %v %v %v", out, err, fake.allowed)
+	}
+}
+
+func TestDNSSettings(t *testing.T) {
+	t.Setenv("MDWEB_LISTEN_IP", "192.168.93.28")
+	v := dnsSettings()
+	if v.Get("blockingType") != "CustomAddress" || v.Get("customBlockingAddresses") != "192.168.93.28" || v.Get("webServiceEnableTls") != "true" {
+		t.Fatalf("settings: %v", v)
+	}
+	t.Setenv("MDWEB_LISTEN_IP", "0.0.0.0")
+	t.Setenv("MDWEB_DNS_CONSOLE_TLS", "false")
+	if v := dnsSettings(); len(v) != 0 {
+		t.Fatalf("0.0.0.0 cannot be a block address and TLS is off: %v", v)
+	}
+	fake := &fakeTechnitium{blocked: map[string]bool{}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	if err := NewTechnitium(srv.URL, "admin", "secret").Configure(context.Background(), url.Values{"blockingType": {"CustomAddress"}}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.settings.Get("blockingType") != "CustomAddress" {
+		t.Fatalf("not sent: %v", fake.settings)
 	}
 }

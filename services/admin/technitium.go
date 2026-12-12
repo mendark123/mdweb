@@ -100,61 +100,93 @@ func (t *Technitium) login(ctx context.Context) (string, error) {
 	return r.Token, nil
 }
 
-// Sync brings Technitium to the desired list and returns the list actually applied.
-func (t *Technitium) Sync(ctx context.Context, desired, pushed []string) ([]string, error) {
-	want := toSet(desired)
-	have := toSet(pushed)
+// Zone lists kept in sync with Technitium.
+const (
+	zoneBlocked = "blocked" // Blocked Zone: always blocked
+	zoneAllowed = "allowed" // Allowed Zone: never blocked, also not by the block lists
+)
 
-	var add, del []string
-	for d := range want {
-		if !have[d] {
-			add = append(add, d)
+// Sync brings Technitium's blocked zone to the desired list (kept for callers
+// that only sync blocked domains) and returns the list actually applied.
+func (t *Technitium) Sync(ctx context.Context, desired, pushed []string) ([]string, error) {
+	out, err := t.SyncZones(ctx, map[string][2][]string{zoneBlocked: {desired, pushed}})
+	return out[zoneBlocked], err
+}
+
+// SyncZones brings each zone ("blocked", "allowed") from its pushed list to
+// its desired list, with a single login, and returns what is applied per zone.
+func (t *Technitium) SyncZones(ctx context.Context, zones map[string][2][]string) (map[string][]string, error) {
+	type diff struct{ add, del []string }
+	diffs := map[string]diff{}
+	applied := map[string]map[string]bool{}
+	changes := false
+	for zone, lists := range zones {
+		want, have := toSet(lists[0]), toSet(lists[1])
+		var d diff
+		for x := range want {
+			if !have[x] {
+				d.add = append(d.add, x)
+			}
 		}
-	}
-	for d := range have {
-		if !want[d] {
-			del = append(del, d)
+		for x := range have {
+			if !want[x] {
+				d.del = append(d.del, x)
+			}
 		}
+		diffs[zone] = d
+		applied[zone] = toSet(lists[1])
+		changes = changes || len(d.add) > 0 || len(d.del) > 0
 	}
-	if len(add) == 0 && len(del) == 0 {
+	result := func() map[string][]string {
+		out := map[string][]string{}
+		for zone, set := range applied {
+			l := make([]string, 0, len(set))
+			for x := range set {
+				l = append(l, x)
+			}
+			out[zone] = l
+		}
+		return out
+	}
+	if !changes {
 		t.record(nil)
-		return pushed, nil
+		return result(), nil
 	}
 
 	token, err := t.login(ctx)
 	if err != nil {
 		t.record(err)
-		return pushed, err
+		return result(), err
 	}
 	defer t.call(context.Background(), "/api/user/logout", token, url.Values{}) //nolint:errcheck
 
-	applied := toSet(pushed)
 	var firstErr error
-	if len(add) > 0 {
-		// import adds several domains in a single call
-		if _, err := t.call(ctx, "/api/blocked/import", token, url.Values{"blockedZones": {strings.Join(add, ",")}}); err != nil {
-			firstErr = err
-		} else {
-			for _, d := range add {
-				applied[d] = true
+	for zone, d := range diffs {
+		if len(d.add) > 0 {
+			// import adds several domains in a single call
+			field := zone + "Zones" // blockedZones / allowedZones
+			if _, err := t.call(ctx, "/api/"+zone+"/import", token, url.Values{field: {strings.Join(d.add, ",")}}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else {
+				for _, x := range d.add {
+					applied[zone][x] = true
+				}
 			}
 		}
-	}
-	for _, d := range del {
-		if _, err := t.call(ctx, "/api/blocked/delete", token, url.Values{"domain": {d}}); err != nil {
-			if firstErr == nil {
-				firstErr = err
+		for _, x := range d.del {
+			if _, err := t.call(ctx, "/api/"+zone+"/delete", token, url.Values{"domain": {x}}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
 			}
-			continue
+			delete(applied[zone], x)
 		}
-		delete(applied, d)
 	}
 	t.record(firstErr)
-	out := make([]string, 0, len(applied))
-	for d := range applied {
-		out = append(out, d)
-	}
-	return out, firstErr
+	return result(), firstErr
 }
 
 func (t *Technitium) record(err error) {
@@ -176,17 +208,43 @@ func toSet(l []string) map[string]bool {
 	return m
 }
 
+// Configure applies DNS server settings (/api/settings/set).
+func (t *Technitium) Configure(ctx context.Context, settings url.Values) error {
+	token, err := t.login(ctx)
+	if err != nil {
+		return err
+	}
+	defer t.call(context.Background(), "/api/user/logout", token, url.Values{}) //nolint:errcheck
+	_, err = t.call(ctx, "/api/settings/set", token, settings)
+	return err
+}
+
 // RunSync runs the synchronization on every change (trigger) and periodically.
-func RunSync(ctx context.Context, t *Technitium, store *Store, trigger <-chan struct{}) {
+// settings, if not empty, are applied once (retried until they succeed).
+func RunSync(ctx context.Context, t *Technitium, store *Store, trigger <-chan struct{}, settings url.Values) {
+	configured := len(settings) == 0
 	doSync := func() {
+		if !configured {
+			c, cancel := context.WithTimeout(ctx, 30*time.Second)
+			if err := t.Configure(c, settings); err != nil {
+				log.Printf("DNS settings: %v (retrying)", err)
+			} else {
+				configured = true
+				log.Printf("DNS settings applied: %s", settings.Encode())
+			}
+			cancel()
+		}
 		p := store.Snapshot()
 		c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		applied, err := t.Sync(c, p.Blocked, p.DNSPushed)
+		applied, err := t.SyncZones(c, map[string][2][]string{
+			zoneBlocked: {p.Blocked, p.DNSPushed},
+			zoneAllowed: {p.Allowed, p.DNSAllowedPushed},
+		})
 		if err != nil {
 			log.Printf("DNS sync: %v", err)
 		}
-		if err := store.SetDNSPushed(applied); err != nil {
+		if err := store.SetDNSPushed(applied[zoneBlocked], applied[zoneAllowed]); err != nil {
 			log.Printf("saving DNS state: %v", err)
 		}
 	}

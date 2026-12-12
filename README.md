@@ -13,9 +13,14 @@
 | ICAP 1 | `mdweb-filter` (part of this project) | Content filtering: URL categories, page analysis, file types, per-group and time-based rules |
 | ICAP 2 | c-icap + SquidClamav + ClamAV | Antivirus scanning of downloads |
 | ICAP 3 | any commercial ICAP antivirus (optional) | Kaspersky Scan Engine, ESET, OPSWAT MetaDefender, Sophos, etc. |
-| Management | `mdweb-admin` (part of this project) | Web UI and API: policies, AD groups, lists, ICAP services, logs and reports |
+| Block page | `mdweb-blockpage` (part of this project) | Shows a block page for domains blocked in DNS, over HTTP and HTTPS |
+| Management | `mdweb-admin` (part of this project) | Web UI: filters, groups, lists, HTTPS inspection, logs |
 
 Details in [docs/architecture.md](docs/architecture.md).
+
+## Web filters
+
+Like the policies of commercial gateways, you can create several **named filters**, for example *Accounting*, *Production* or *Guests*. Each one has its own blocked categories, file types, time-based rules and its own allowed and blocked sites. **Groups**, defined by networks, IP addresses or (with AD) user names, decide which filter applies. Global allowed and blocked lists apply to everyone, in the proxy and in DNS.
 
 ## Deployment modes
 

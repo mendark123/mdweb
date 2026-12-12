@@ -14,12 +14,13 @@ import (
 
 // Policy is the persistent state managed from the web UI.
 type Policy struct {
-	Blocked   []string        `json:"blocked"`    // blocked domains (DNS + proxy), without a leading dot
-	NoBump    []string        `json:"nobump"`     // domains excluded from HTTPS inspection
-	Allowed   []string        `json:"allowed"`    // never blocked by the content filter
-	BumpNets  []string        `json:"bump_nets"`  // clients whose HTTPS is decrypted (empty = all)
-	DNSPushed []string        `json:"dns_pushed"` // what has already been pushed to Technitium
-	Filter    *FilterSettings `json:"filter,omitempty"`
+	Blocked          []string        `json:"blocked"`            // blocked domains (DNS + proxy), without a leading dot
+	NoBump           []string        `json:"nobump"`             // domains excluded from HTTPS inspection
+	Allowed          []string        `json:"allowed"`            // never blocked by the content filter
+	BumpNets         []string        `json:"bump_nets"`          // clients whose HTTPS is decrypted (empty = all)
+	DNSPushed        []string        `json:"dns_pushed"`         // blocked domains already pushed to Technitium
+	DNSAllowedPushed []string        `json:"dns_allowed_pushed"` // allowed domains already pushed to Technitium
+	Filter           *FilterSettings `json:"filter,omitempty"`
 }
 
 // Store keeps the policy on disk (JSON) and writes the files for Squid.
@@ -77,6 +78,7 @@ func (s *Store) Snapshot() Policy {
 	p.Allowed = append([]string(nil), s.policy.Allowed...)
 	p.BumpNets = append([]string(nil), s.policy.BumpNets...)
 	p.DNSPushed = append([]string(nil), s.policy.DNSPushed...)
+	p.DNSAllowedPushed = append([]string(nil), s.policy.DNSAllowedPushed...)
 	p.Filter = s.policy.Filter.Clone()
 	return p
 }
@@ -126,11 +128,12 @@ func (s *Store) Remove(name, domain string) error {
 	return s.commitLocked()
 }
 
-func (s *Store) SetDNSPushed(pushed []string) error {
+func (s *Store) SetDNSPushed(blocked, allowed []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sort.Strings(pushed)
-	s.policy.DNSPushed = pushed
+	sort.Strings(blocked)
+	sort.Strings(allowed)
+	s.policy.DNSPushed, s.policy.DNSAllowedPushed = blocked, allowed
 	return s.saveLocked()
 }
 

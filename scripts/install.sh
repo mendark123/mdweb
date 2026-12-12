@@ -298,6 +298,7 @@ mdweb host preparation finished.
 
   Server IP:        $HOST_IP
   Admin UI:         https://$MGMT_IP:8443
+  DNS console:      https://$MGMT_IP:53443 (Technitium, user admin, MDWEB_DNS_ADMIN_PASSWORD in .env)
   Proxy:            $HOST_IP:3128
   Allowed networks: $ALLOWED_NETS
 EOF

@@ -32,7 +32,8 @@ services:
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/udp"
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:53:53/tcp"
-      - "${MDWEB_MGMT_IP:-127.0.0.1}:5380:5380/tcp"   # Technitium console (management only)
+      - "${MDWEB_MGMT_IP:-127.0.0.1}:53443:53443/tcp" # Technitium console, HTTPS (management only)
+      - "127.0.0.1:5380:5380/tcp"                     # Technitium console, HTTP: local access only
     volumes:
       - dns-config:/etc/dns
     networks:
@@ -75,6 +76,26 @@ services:
     networks:
       mdweb:
         ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.11
+
+  # --- Block page for domains blocked in DNS -----------------------------------
+  # Technitium answers blocked domains with MDWEB_LISTEN_IP; this service shows
+  # the block page there (same image as the filter, MDWEB_ROLE=blockpage).
+  blockpage:
+    <<: *profile-env
+    build: ./services/filter
+    container_name: mdweb-blockpage
+    restart: unless-stopped
+    environment:
+      MDWEB_ROLE: blockpage
+    ports:
+      - "${MDWEB_LISTEN_IP:-0.0.0.0}:80:8080/tcp"
+      - "${MDWEB_LISTEN_IP:-0.0.0.0}:443:8443/tcp"
+    volumes:
+      - squid-ssl:/var/lib/mdweb/ssl:ro   # the mdweb CA, to sign certificates for the block page
+      - logs:/var/log/mdweb
+    networks:
+      mdweb:
+        ipv4_address: ${MDWEB_DOCKER_NET:-172.31.250}.13
 
   # --- Proxy (host network) --------------------------------------------------
   squid:

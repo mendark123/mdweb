@@ -35,6 +35,8 @@ PROXY_PORT=${MDWEB_PROXY_PORT:-3128}
 LISTEN_IP=${MDWEB_LISTEN_IP:-0.0.0.0}
 MODE=$(echo "${MDWEB_MODE:-proxy}" | tr 'A-Z' 'a-z')
 CA_PEM=/var/lib/mdweb/ssl/private/ca.pem
+OUTGOING_CA=/etc/squid/outgoing-ca.pem
+[ -e "$OUTGOING_CA" ] || OUTGOING_CA=/etc/ssl/certs/ca-certificates.crt
 
 DNS_IP=$(resolve "${MDWEB_DNS_HOST:-dns}")
 AV_IP=$(resolve "${MDWEB_AV_HOST:-icap-av}")
@@ -136,7 +138,7 @@ cat <<EOF
 # --- HTTPS inspection -----------------------------------------------------
 sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/mdweb/ssl/certdb -M ${CERT_CACHE}MB
 sslcrtd_children $((WORKERS * 8)) startup=$WORKERS idle=$WORKERS
-tls_outgoing_options cafile=/etc/ssl/certs/ca-certificates.crt
+tls_outgoing_options cafile=$OUTGOING_CA
 
 # Step 1: read the TLS ClientHello to learn the server name (SNI).
 ssl_bump peek step1
