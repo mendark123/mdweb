@@ -11,6 +11,8 @@
 #   it when the container stops
 set -eu
 
+[ -z "${MDWEB_TIMEZONE:-}" ] || [ ! -e "/usr/share/zoneinfo/$MDWEB_TIMEZONE" ] || export TZ="$MDWEB_TIMEZONE"
+
 log() { echo "[mdweb-gateway] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 is_true() {
   case "$(echo "${1:-}" | tr 'A-Z' 'a-z')" in true|1|yes|on) return 0 ;; *) return 1 ;; esac
