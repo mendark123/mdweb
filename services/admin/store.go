@@ -14,22 +14,26 @@ import (
 
 // Policy is the persistent state managed from the web UI.
 type Policy struct {
-	Blocked   []string `json:"blocked"`    // blocked domains (DNS + proxy), without a leading dot
-	NoBump    []string `json:"nobump"`     // domains excluded from HTTPS inspection
-	DNSPushed []string `json:"dns_pushed"` // what has already been pushed to Technitium
+	Blocked   []string        `json:"blocked"`    // blocked domains (DNS + proxy), without a leading dot
+	NoBump    []string        `json:"nobump"`     // domains excluded from HTTPS inspection
+	Allowed   []string        `json:"allowed"`    // never blocked by the content filter
+	DNSPushed []string        `json:"dns_pushed"` // what has already been pushed to Technitium
+	Filter    *FilterSettings `json:"filter,omitempty"`
 }
 
 // Store keeps the policy on disk (JSON) and writes the files for Squid.
 type Store struct {
 	mu        sync.Mutex
 	path      string
-	policyDir string // ex. /etc/mdweb/squid
+	policyDir string // e.g. /etc/mdweb/squid
+	filterDir string // e.g. /etc/mdweb/filter
 	policy    Policy
 	onChange  func()
 }
 
 func NewStore(dataDir, policyDir string, seedNoBump []string) (*Store, error) {
-	s := &Store{path: filepath.Join(dataDir, "policy.json"), policyDir: policyDir}
+	s := &Store{path: filepath.Join(dataDir, "policy.json"), policyDir: policyDir,
+		filterDir: filepath.Join(filepath.Dir(policyDir), "filter")}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -47,6 +51,12 @@ func NewStore(dataDir, policyDir string, seedNoBump []string) (*Store, error) {
 			return nil, fmt.Errorf("invalid policy.json: %w", err)
 		}
 	}
+	if s.policy.Filter == nil {
+		s.policy.Filter = DefaultFilterSettings()
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.renderLocked(); err != nil {
 		return nil, err
 	}
@@ -59,14 +69,19 @@ func (s *Store) Snapshot() Policy {
 	p := s.policy
 	p.Blocked = append([]string(nil), s.policy.Blocked...)
 	p.NoBump = append([]string(nil), s.policy.NoBump...)
+	p.Allowed = append([]string(nil), s.policy.Allowed...)
 	p.DNSPushed = append([]string(nil), s.policy.DNSPushed...)
+	p.Filter = s.policy.Filter.Clone()
 	return p
 }
 
-// list is "blocked" or "nobump".
+// list is "blocked", "nobump" or "allowed".
 func (s *Store) list(name string) *[]string {
-	if name == "nobump" {
+	switch name {
+	case "nobump":
 		return &s.policy.NoBump
+	case "allowed":
+		return &s.policy.Allowed
 	}
 	return &s.policy.Blocked
 }
@@ -156,7 +171,7 @@ func (s *Store) renderLocked() error {
 			return err
 		}
 	}
-	return nil
+	return s.renderFilterLocked()
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {

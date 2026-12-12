@@ -39,8 +39,13 @@
 - The container watches the policy files and reconfigures Squid on change, so `mdweb-admin` does not need access to the Docker socket.
 
 ### mdweb-filter (ICAP, Go)
-- The project's own ICAP server (RFC 3507), for REQMOD and RESPMOD.
-- Rules: URL categories (public lists such as UT1 Toulouse), custom lists, MIME types and extensions, HTML analysis with weighted phrases, enforced Safe Search, time-based rules, AD group policies.
+- The project's own ICAP server (RFC 3507): services `reqmod` and `respmod` on port 1344. Go standard library only.
+- It decides on HTTP headers alone (URL, client, user, `Content-Type`, `Content-Disposition`). It advertises `Preview: 0`, so Squid sends only the headers and the filter answers `204` (allow) or a block page, without the body ever being transferred to it.
+- Policy: `/etc/mdweb/filter/policy.json`, written by `mdweb-admin` and reloaded automatically. Groups (networks, IP addresses or user names, first match wins) map clients to the `default` or `unrestricted` policy.
+- URL categories: the UT1 lists, downloaded to the `filter-lists` volume and refreshed daily. Only the categories that some rule uses are loaded, in a compact sorted form (a few bytes of overhead per domain).
+- Blocks are written to `/var/log/mdweb/filter/blocked.log` (JSON lines), shown in the admin UI.
+- Planned: HTML analysis with weighted phrases (stage 4), enforced Safe Search (stage 4), AD group policies (stage 3).
+- If the filter does not answer, Squid lets traffic through by default (`MDWEB_FILTER_FAIL_OPEN=true`).
 
 ### Antivirus
 - `c-icap` + `SquidClamav` as an ICAP service, using `clamd` from the official `clamav/clamav` image.

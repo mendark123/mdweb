@@ -2,7 +2,7 @@
 
 **Open source secure web gateway**: content filtering, ICAP antivirus scanning and DNS filtering, managed from a single web interface.
 
-> Status: **stage 1 (MVP), not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering and a minimal admin UI. See the [roadmap](docs/roadmap.md).
+> Status: **stages 1–2, not yet tested on a live server**. HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, and an admin UI. See the [roadmap](docs/roadmap.md).
 
 ## What it does
 
@@ -57,6 +57,11 @@ Full guide, including tests: [docs/install.md](docs/install.md).
 ## Legal note for workplace use
 
 Inspecting employees' HTTPS traffic means processing personal data (GDPR in the EU). Before production use you need a written internal policy and users must be informed. Banking, health and other sensitive sites should be excluded from inspection (`splice`). This note is not legal advice.
+
+## Credits
+
+- URL categories: [Blacklists UT1](https://dsi.ut-capitole.fr/blacklists/index_en.php) by Fabrice Prigent, Université Toulouse Capitole, distributed under a Creative Commons license. The lists are downloaded at run time and are not part of this repository.
+- [Squid](https://www.squid-cache.org/), [c-icap](https://c-icap.sourceforge.net/), [SquidClamav](https://squidclamav.darold.net/), [ClamAV](https://www.clamav.net/) and [Technitium DNS Server](https://technitium.com/dns/).
 
 ## License
 

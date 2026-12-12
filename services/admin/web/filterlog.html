@@ -1,0 +1,23 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Logs</h1>
+<div class="tabs"><a href="/logs">Proxy</a><a class="on" href="/logs/filter">Web filter blocks</a></div>
+<form method="get" action="/logs/filter" class="filters">
+  <input name="q" value="{{.Query}}" placeholder="Search by IP, user, URL, category or group">
+  <button type="submit">Filter</button>
+</form>
+{{if .Err}}<p class="muted">{{.Err}}</p>{{else}}
+<section class="card">
+  <table>
+    <thead><tr><th>Time</th><th>Client</th><th>User</th><th>Group</th><th>Reason</th><th>URL</th></tr></thead>
+    <tbody>
+    {{range .Entries}}
+      <tr><td>{{fmtTime .Time}}</td><td>{{.Client}}</td><td>{{.User}}</td><td>{{.Group}}</td><td>{{.Reason}}</td><td class="url">{{.URL}}</td></tr>
+    {{else}}<tr><td colspan="6" class="muted">No entries.</td></tr>{{end}}
+    </tbody>
+  </table>
+  <p class="muted">Showing at most 500 entries, newest first.</p>
+</section>
+{{end}}
+{{end}}
+{{end}}

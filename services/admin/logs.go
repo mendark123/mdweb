@@ -46,9 +46,8 @@ func parseSquidLine(line string) (LogEntry, bool) {
 	return e, true
 }
 
-// tailLog reads the last maxBytes of the file and returns the entries, newest first,
-// filtered by text (client, URL, user) and optionally only the blocked ones.
-func tailLog(path string, maxBytes int64, query string, onlyBlocked bool, limit int) ([]LogEntry, error) {
+// tailLines returns the complete lines in the last maxBytes of a file.
+func tailLines(path string, maxBytes int64) ([]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -72,6 +71,16 @@ func tailLog(path string, maxBytes int64, query string, onlyBlocked bool, limit 
 	lines := strings.Split(string(data), "\n")
 	if start > 0 && len(lines) > 0 {
 		lines = lines[1:] // the first line may be cut
+	}
+	return lines, nil
+}
+
+// tailLog reads the last maxBytes of the file and returns the entries, newest first,
+// filtered by text (client, URL, user) and optionally only the blocked ones.
+func tailLog(path string, maxBytes int64, query string, onlyBlocked bool, limit int) ([]LogEntry, error) {
+	lines, err := tailLines(path, maxBytes)
+	if err != nil {
+		return nil, err
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	var out []LogEntry

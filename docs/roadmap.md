@@ -18,11 +18,15 @@
 - [ ] Block page for DNS as well (today DNS returns a blocked answer: 0.0.0.0 or NXDOMAIN)
 - [ ] Custom "virus found" page
 
-## Stage 2: content filter (`mdweb-filter`)
-- [ ] ICAP server in Go (REQMOD/RESPMOD, preview, 204)
-- [ ] URL categories (UT1 Toulouse) and custom lists
-- [ ] Blocking by MIME type and file extension
-- [ ] Group policies and time-based rules
+## Stage 2: content filter (`mdweb-filter`) (written, testing on a server)
+- [x] ICAP server in Go (REQMOD/RESPMOD, preview, 204, keep-alive)
+- [x] URL categories (UT1 Toulouse), downloaded and refreshed daily; only enabled categories are loaded in memory
+- [x] Allowed sites list (never filtered)
+- [x] Blocking by file extension (URL and download name) and MIME type
+- [x] Groups by network/IP or user name, with `default` or `unrestricted` policy
+- [x] Time-based rules (also across midnight)
+- [x] Block page with the reason, and a log of web filter blocks in the admin UI
+- [ ] Several custom policies (not only `default` / `unrestricted`)
 
 ## Stage 3: Active Directory
 - [ ] Kerberos in Squid (keytab, `negotiate_kerberos_auth`), LDAP as fallback

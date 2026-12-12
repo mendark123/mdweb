@@ -1,0 +1,35 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+<h1>Groups</h1>
+<p class="muted">Groups decide which policy applies to a client. They are checked from top to bottom and the first match wins; clients that match no group use the <em>default</em> policy (see <a href="/filter">Web filter</a>). User names come from proxy authentication (Active Directory, stage 3); until then use networks or single IP addresses.</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Order</th><th>Name</th><th>Networks</th><th>Users</th><th>Policy</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $g := .Data}}
+      <tr><td>{{add $i 1}}
+          <form method="post" action="/groups/move" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="name" value="{{$g.Name}}"><input type="hidden" name="dir" value="up"><button type="submit" class="small" title="Move up">↑</button></form>
+          <form method="post" action="/groups/move" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="name" value="{{$g.Name}}"><input type="hidden" name="dir" value="down"><button type="submit" class="small" title="Move down">↓</button></form></td>
+        <td>{{$g.Name}}</td><td>{{join $g.Networks ", "}}</td><td>{{join $g.Users ", "}}</td>
+        <td>{{if eq $g.Policy "unrestricted"}}<span class="bad">unrestricted</span>{{else}}default{{end}}</td>
+        <td class="right"><form method="post" action="/groups/remove"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="name" value="{{$g.Name}}"><button type="submit" class="small danger">Remove</button></form></td></tr>
+    {{else}}<tr><td colspan="6" class="muted">No groups: everyone uses the default policy.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Add a group</h2>
+  <form method="post" action="/groups/add">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Name <input name="name" required maxlength="64" placeholder="IT department"></label>
+    <label>Networks or IP addresses <textarea name="networks" rows="2" placeholder="10.0.5.0/24 192.168.1.20"></textarea></label>
+    <label>Users <textarea name="users" rows="2" placeholder="jsmith adoe"></textarea></label>
+    <label>Policy
+      <select name="policy"><option value="default">default (filtered)</option><option value="unrestricted">unrestricted (no web filtering)</option></select></label>
+    <p class="muted">Unrestricted groups are still subject to the antivirus, the blocked domain list and DNS filtering.</p>
+    <button type="submit">Add group</button>
+  </form>
+</section>
+{{end}}

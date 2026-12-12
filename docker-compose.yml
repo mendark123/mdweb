@@ -51,16 +51,16 @@ services:
       - logs:/var/log/mdweb
     networks: [mdweb]
 
-  # --- Content filter (ICAP, Go): stage 2 -----------------------------------
+  # --- Content filter (ICAP, Go) --------------------------------------------
   filter:
     <<: *profile-env
-    build: ./services/filter
+    build: ./services/filter           # mdweb-filter
     container_name: mdweb-filter
-    profiles: [filter]
     restart: unless-stopped
     volumes:
       - generated-config:/etc/mdweb:ro
       - filter-lists:/var/lib/mdweb/lists
+      - logs:/var/log/mdweb
     networks: [mdweb]
 
   # --- Proxy ---------------------------------------------------------------
@@ -69,7 +69,7 @@ services:
     build: ./services/squid            # Squid with SSL-Bump
     container_name: mdweb-squid
     restart: unless-stopped
-    depends_on: [dns, icap-av, admin]
+    depends_on: [dns, icap-av, filter, admin]
     shm_size: ${MDWEB_SQUID_SHM:-2g}   # shared memory for SMP workers and cache_mem
     ports:
       - "${MDWEB_LISTEN_IP:-0.0.0.0}:${MDWEB_PROXY_PORT:-3128}:3128/tcp"
@@ -95,6 +95,7 @@ services:
       - generated-config:/etc/mdweb
       - admin-data:/var/lib/mdweb/admin
       - ca-public:/var/lib/mdweb/ca-public:ro
+      - filter-lists:/var/lib/mdweb/lists:ro
       - logs:/var/log/mdweb:ro
     networks: [mdweb]
 

@@ -1,0 +1,59 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+{{$s := .Settings}}
+<h1>Web filter</h1>
+<p class="muted">Applies to everyone in the <em>default</em> policy. Groups set to <em>unrestricted</em> (see <a href="/groups">Groups</a>) are not filtered. Changes take effect within a few seconds.</p>
+
+<form method="post" action="/filter/settings">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<section class="card">
+  <h2>Blocked categories</h2>
+  {{if not .CatalogReady}}<p class="msg warn">The category lists have not been downloaded yet (the filter downloads them on first start). The names below are the usual ones; domain counts appear after the download.</p>{{end}}
+  <div class="checks">
+  {{range .Catalog.Categories}}
+    <label class="check"><input type="checkbox" name="category" value="{{.Name}}" {{if has $s.Categories .Name}}checked{{end}}> {{.Label}}{{if .Domains}} <span class="muted">({{.Domains}})</span>{{end}}</label>
+  {{end}}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Blocked file types</h2>
+  <label>Extensions <span class="muted">(checked in the URL and in the download file name)</span>
+    <textarea name="extensions" rows="2" placeholder="exe msi scr bat cmd vbs ps1">{{join $s.Extensions " "}}</textarea></label>
+  <label>MIME types <span class="muted">(a value ending in "/" blocks the whole type, e.g. video/)</span>
+    <textarea name="mime" rows="2" placeholder="application/x-msdownload application/x-msi">{{join $s.MIME " "}}</textarea></label>
+  <p class="muted">Do not block script types such as <code>js</code> or <code>application/javascript</code>: most websites would stop working.</p>
+</section>
+<button type="submit">Save categories and file types</button>
+</form>
+
+<section class="card">
+  <h2>Time-based rules</h2>
+  <p class="muted">Block extra categories during a time window, e.g. social networks during working hours. A window may cross midnight (e.g. 22:00 to 06:00). Times use the server time zone (<code>MDWEB_TIMEZONE</code>).</p>
+  <table>
+    <thead><tr><th>Days</th><th>From</th><th>To</th><th>Also blocked</th><th></th></tr></thead>
+    <tbody>
+    {{$labels := .CategoryLabel}}
+    {{range $i, $sc := $s.Schedules}}
+      <tr><td>{{join $sc.Days ", "}}</td><td>{{$sc.From}}</td><td>{{$sc.To}}</td>
+        <td>{{range $j, $c := $sc.Categories}}{{if $j}}, {{end}}{{index $labels $c}}{{end}}</td>
+        <td class="right"><form method="post" action="/filter/schedules/remove">
+          <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="index" value="{{$i}}">
+          <button type="submit" class="small danger">Remove</button></form></td></tr>
+    {{else}}<tr><td colspan="5" class="muted">No time-based rules.</td></tr>{{end}}
+    </tbody>
+  </table>
+  <h3>Add a rule</h3>
+  <form method="post" action="/filter/schedules/add">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="checks days">{{range .Days}}<label class="check"><input type="checkbox" name="day" value="{{.}}"> {{.}}</label>{{end}}</div>
+    <div class="row"><label>From <input name="from" type="time" value="09:00" required></label><label>To <input name="to" type="time" value="17:00" required></label></div>
+    <div class="checks">
+    {{range .Catalog.Categories}}<label class="check"><input type="checkbox" name="schedule_category" value="{{.Name}}"> {{.Label}}</label>{{end}}
+    </div>
+    <button type="submit">Add rule</button>
+  </form>
+</section>
+{{end}}
+{{end}}

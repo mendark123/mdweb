@@ -31,9 +31,10 @@ HOSTNAME_VISIBLE=${MDWEB_PROXY_FQDN:-mdweb-proxy}
 DNS_IP=$(resolve "${MDWEB_DNS_HOST:-dns}")
 AV_IP=$(resolve "${MDWEB_AV_HOST:-icap-av}")
 FILTER_IP=""
-if is_true "${MDWEB_FILTER_ENABLED:-false}"; then FILTER_IP=$(resolve "${MDWEB_FILTER_HOST:-filter}"); fi
+if is_true "${MDWEB_FILTER_ENABLED:-true}"; then FILTER_IP=$(resolve "${MDWEB_FILTER_HOST:-filter}"); fi
 
 if is_true "${MDWEB_AV_FAIL_OPEN:-true}"; then AV_BYPASS=on; else AV_BYPASS=off; fi
+if is_true "${MDWEB_FILTER_FAIL_OPEN:-true}"; then FILTER_BYPASS=on; else FILTER_BYPASS=off; fi
 
 cat <<EOF
 # =====================================================================
@@ -131,8 +132,8 @@ REQ_CHAIN=""
 RESP_CHAIN=""
 
 if [ -n "$FILTER_IP" ]; then
-  echo "icap_service mdweb_filter_req reqmod_precache bypass=off icap://$FILTER_IP:1344/reqmod"
-  echo "icap_service mdweb_filter_resp respmod_precache bypass=off icap://$FILTER_IP:1344/respmod"
+  echo "icap_service mdweb_filter_req reqmod_precache bypass=$FILTER_BYPASS icap://$FILTER_IP:1344/reqmod"
+  echo "icap_service mdweb_filter_resp respmod_precache bypass=$FILTER_BYPASS icap://$FILTER_IP:1344/respmod"
   REQ_CHAIN="mdweb_filter_req"
   RESP_CHAIN="mdweb_filter_resp"
 fi

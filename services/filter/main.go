@@ -1,0 +1,394 @@
+// mdweb-filter: ICAP content filter for mdweb.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	_ "time/tzdata" // schedules work even without zoneinfo in the image
+)
+
+type config struct {
+	listen      string
+	policyPath  string
+	listsDir    string
+	logPath     string
+	catURL      string
+	catMaxAge   time.Duration
+	timezone    *time.Location
+	maxConns    int
+	reloadEvery time.Duration
+}
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+func loadConfig() config {
+	c := config{
+		listen:      env("MDWEB_FILTER_LISTEN", ":1344"),
+		policyPath:  env("MDWEB_FILTER_POLICY", "/etc/mdweb/filter/policy.json"),
+		listsDir:    env("MDWEB_LISTS_DIR", "/var/lib/mdweb/lists"),
+		logPath:     env("MDWEB_FILTER_LOG", "/var/log/mdweb/filter/blocked.log"),
+		catURL:      env("MDWEB_CATEGORIES_URL", "https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz"),
+		catMaxAge:   24 * time.Hour,
+		reloadEvery: 5 * time.Second,
+	}
+	if strings.EqualFold(c.catURL, "none") {
+		c.catURL = ""
+	}
+	if h, err := strconv.Atoi(env("MDWEB_CATEGORIES_MAX_AGE_HOURS", "24")); err == nil && h > 0 {
+		c.catMaxAge = time.Duration(h) * time.Hour
+	}
+	workers, _ := strconv.Atoi(env("FILTER_WORKERS", "4"))
+	c.maxConns = max(workers, 1) * 100
+	loc, err := time.LoadLocation(env("MDWEB_TIMEZONE", "UTC"))
+	if err != nil {
+		log.Printf("MDWEB_TIMEZONE: %v; using UTC", err)
+		loc = time.UTC
+	}
+	c.timezone = loc
+	return c
+}
+
+// state is swapped atomically when the policy or the category lists change.
+type state struct {
+	policy *Policy
+	cats   *Categories
+}
+
+type filter struct {
+	cfg   config
+	state atomic.Pointer[state]
+
+	logMu     sync.Mutex
+	logF      *os.File
+	logWrites int
+}
+
+func (f *filter) ISTag() string {
+	if s := f.state.Load(); s != nil {
+		return `"` + s.policy.tag + `"`
+	}
+	return `"mdweb-0"`
+}
+
+func (f *filter) Decide(req *icapRequest) *BlockResponse {
+	st := f.state.Load()
+	if st == nil {
+		return nil
+	}
+	hreq, err := parseHTTPRequest(req.ReqHdr)
+	if err != nil {
+		// RESPMOD without request headers: nothing we can check reliably.
+		return nil
+	}
+	r := Request{
+		Method:   hreq.Method,
+		URL:      hreq.URL,
+		Host:     hreq.Host,
+		ClientIP: net.ParseIP(strings.TrimSpace(req.Header.Get("X-Client-Ip"))),
+		User:     req.Header.Get("X-Authenticated-User"),
+		Time:     time.Now(),
+	}
+	if r.Host == "" && hreq.URL != nil {
+		r.Host = hreq.URL.Host
+	}
+	var d Decision
+	if req.Method == "REQMOD" {
+		d = st.policy.CheckRequest(r, st.cats)
+	} else {
+		resp, err := parseHTTPResponse(req.ResHdr, hreq)
+		if err != nil {
+			return nil
+		}
+		d = st.policy.CheckResponse(r, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
+	}
+	if !d.Block {
+		return nil
+	}
+	fullURL := requestURL(hreq)
+	f.logBlock(r, d, fullURL)
+	return blockResponse(d, fullURL, r)
+}
+
+func requestURL(r *http.Request) string {
+	if r.Method == "CONNECT" {
+		return "https://" + r.Host + "/"
+	}
+	u := *r.URL
+	if u.Host == "" {
+		u.Host = r.Host
+	}
+	if u.Scheme == "" {
+		u.Scheme = "http"
+	}
+	return u.String()
+}
+
+type blockEntry struct {
+	Time     time.Time `json:"time"`
+	Client   string    `json:"client"`
+	User     string    `json:"user,omitempty"`
+	URL      string    `json:"url"`
+	Kind     string    `json:"kind"`
+	Category string    `json:"category,omitempty"`
+	Reason   string    `json:"reason"`
+	Group    string    `json:"group"`
+	Policy   string    `json:"policy"`
+}
+
+func (f *filter) logBlock(r Request, d Decision, u string) {
+	e := blockEntry{Time: r.Time, URL: u, User: normalizeUser(r.User), Kind: d.Kind, Category: d.Category,
+		Reason: d.Reason, Group: d.Group, Policy: d.Policy}
+	if r.ClientIP != nil {
+		e.Client = r.ClientIP.String()
+	}
+	b, _ := json.Marshal(e)
+	f.logMu.Lock()
+	defer f.logMu.Unlock()
+	if f.logF == nil {
+		return
+	}
+	f.logF.Write(append(b, '\n'))
+	f.logWrites++
+	if f.logWrites%1000 == 0 {
+		f.rotateLogLocked()
+	}
+}
+
+// rotateLogLocked keeps the block log under maxLogSize (one previous file is kept).
+func (f *filter) rotateLogLocked() {
+	st, err := f.logF.Stat()
+	if err != nil || st.Size() < maxLogSize {
+		return
+	}
+	f.logF.Close()
+	os.Rename(f.cfg.logPath, f.cfg.logPath+".1")
+	lf, err := os.OpenFile(f.cfg.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		log.Printf("block log: %v", err)
+		f.logF = nil
+		return
+	}
+	f.logF = lf
+}
+
+const maxLogSize = 50 << 20
+
+var blockTmpl = template.Must(template.New("block").Parse(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access blocked</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f5f7;color:#1f2933}
+.box{max-width:560px;margin:12vh auto;background:#fff;border-radius:12px;padding:32px 36px;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+h1{margin:0 0 8px;font-size:24px;color:#b42318}p{line-height:1.5}
+.url{word-break:break-all;background:#f4f5f7;padding:8px 10px;border-radius:6px;font-family:ui-monospace,monospace;font-size:14px}
+.meta{color:#616e7c;font-size:13px;margin-top:24px}
+</style></head><body><div class="box">
+<h1>Access blocked</h1>
+<p>{{.Reason}}</p>
+<div class="url">{{.URL}}</div>
+<p>If you need this page for work, please contact your IT department.</p>
+<div class="meta">{{if .Client}}IP: {{.Client}} &middot; {{end}}{{if .User}}User: {{.User}} &middot; {{end}}Policy: {{.Policy}} &middot; {{.Time}} &middot; mdweb</div>
+</div></body></html>`))
+
+func blockResponse(d Decision, u string, r Request) *BlockResponse {
+	var buf bytes.Buffer
+	data := map[string]string{
+		"Reason": d.Reason, "URL": u, "User": normalizeUser(r.User), "Policy": d.Policy,
+		"Time": r.Time.Format("2006-01-02 15:04:05"),
+	}
+	if r.ClientIP != nil {
+		data["Client"] = r.ClientIP.String()
+	}
+	blockTmpl.Execute(&buf, data)
+	h := http.Header{}
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Mdweb-Block", d.Kind)
+	return &BlockResponse{Status: http.StatusForbidden, Header: h, Body: buf.Bytes()}
+}
+
+// --- Loading and reloading ---------------------------------------------------------------
+
+func (f *filter) archivePath() string { return filepath.Join(f.cfg.listsDir, "blacklists.tar.gz") }
+
+// reload compiles the policy and (re)loads the categories it needs.
+func (f *filter) reload(pf *PolicyFile, raw []byte, forceCats bool, prevWanted map[string]bool) (map[string]bool, error) {
+	pol, err := Compile(pf, raw, f.cfg.timezone)
+	if err != nil {
+		return prevWanted, err
+	}
+	wanted := pf.WantedCategories()
+	cur := f.state.Load()
+	cats := (*Categories)(nil)
+	if cur != nil {
+		cats = cur.cats
+	}
+	if forceCats || cats == nil || !sameSet(wanted, prevWanted) {
+		if _, err := os.Stat(f.archivePath()); err == nil {
+			start := time.Now()
+			c, catalog, err := LoadCategories(f.archivePath(), wanted)
+			if err != nil {
+				log.Printf("categories: %v (keeping the previous lists)", err)
+			} else {
+				cats = c
+				if err := writeCatalog(f.cfg.listsDir, catalog); err != nil {
+					log.Printf("categories: writing catalog: %v", err)
+				}
+				log.Printf("categories: loaded %v in %s", c.Loaded(), time.Since(start).Round(time.Millisecond))
+			}
+		} else if len(wanted) > 0 {
+			log.Printf("categories: %s not available yet; category rules are inactive", f.archivePath())
+		}
+	}
+	f.state.Store(&state{policy: pol, cats: cats})
+	log.Printf("policy loaded: %s", pol.Summary())
+	return wanted, nil
+}
+
+func sameSet(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *filter) watch(ctx context.Context) {
+	var lastMod time.Time
+	var lastSize int64 = -1
+	var wanted map[string]bool
+	var lastArchive time.Time
+	loaded := false
+
+	load := func(forceCats bool) {
+		pf, raw, err := LoadPolicyFile(f.cfg.policyPath)
+		if errors.Is(err, os.ErrNotExist) {
+			if !loaded {
+				log.Printf("%s not found: using the built-in default policy (security categories only)", f.cfg.policyPath)
+			}
+			pf = DefaultPolicyFile()
+			raw, _ = json.Marshal(pf)
+		} else if err != nil {
+			log.Printf("policy: %v (keeping the previous policy)", err)
+			return
+		}
+		w, err := f.reload(pf, raw, forceCats, wanted)
+		if err != nil {
+			log.Printf("policy: %v (keeping the previous policy)", err)
+			if !loaded {
+				// Never run without a policy: fall back to the default.
+				def := DefaultPolicyFile()
+				b, _ := json.Marshal(def)
+				wanted, _ = f.reload(def, b, true, nil)
+				loaded = true
+			}
+			return
+		}
+		wanted, loaded = w, true
+	}
+
+	tick := time.NewTicker(f.cfg.reloadEvery)
+	defer tick.Stop()
+	for {
+		st, err := os.Stat(f.cfg.policyPath)
+		var mod time.Time
+		size := int64(-1)
+		if err == nil {
+			mod, size = st.ModTime(), st.Size()
+		}
+		var archMod time.Time
+		if ast, err := os.Stat(f.archivePath()); err == nil {
+			archMod = ast.ModTime()
+		}
+		archiveChanged := !archMod.Equal(lastArchive)
+		if !loaded || !mod.Equal(lastMod) || size != lastSize || archiveChanged {
+			lastMod, lastSize, lastArchive = mod, size, archMod
+			load(archiveChanged)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (f *filter) downloader(ctx context.Context) {
+	if f.cfg.catURL == "" {
+		log.Print("categories: download disabled (MDWEB_CATEGORIES_URL=none)")
+		return
+	}
+	for {
+		if _, err := DownloadArchive(ctx, f.cfg.catURL, f.archivePath(), f.cfg.catMaxAge); err != nil {
+			log.Printf("categories: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	log.SetPrefix("[mdweb-filter] ")
+	cfg := loadConfig()
+	f := &filter{cfg: cfg}
+
+	if err := os.MkdirAll(cfg.listsDir, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.logPath), 0o755); err == nil {
+		if lf, err := os.OpenFile(cfg.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			f.logF = lf
+		} else {
+			log.Printf("block log: %v", err)
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Load the policy once before accepting connections.
+	go f.downloader(ctx)
+	go f.watch(ctx)
+	for i := 0; i < 100 && f.state.Load() == nil; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	ln, err := net.Listen("tcp", cfg.listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() { <-ctx.Done(); ln.Close() }()
+	log.Printf("ICAP server listening on %s (services: reqmod, respmod; timezone %s)", cfg.listen, cfg.timezone)
+	srv := &Server{Handler: f, MaxConnections: cfg.maxConns}
+	if err := srv.Serve(ln); err != nil {
+		log.Fatal(err)
+	}
+}

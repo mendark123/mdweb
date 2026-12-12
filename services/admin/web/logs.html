@@ -1,6 +1,7 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Proxy logs</h1>
+<h1>Logs</h1>
+<div class="tabs"><a class="on" href="/logs">Proxy</a><a href="/logs/filter">Web filter blocks</a></div>
 <form method="get" action="/logs" class="filters">
   <input name="q" value="{{.Query}}" placeholder="Search by IP, user or URL">
   <label class="inline"><input type="checkbox" name="blocked" value="1" {{if .OnlyBlocked}}checked{{end}}> blocked only</label>

@@ -30,17 +30,19 @@ var defaultNoBump = []string{
 }
 
 type config struct {
-	listen    string
-	adminUser string
-	adminPass string
-	dataDir   string
-	policyDir string
-	logDir    string
-	caPublic  string
-	dnsAPI    string
-	dnsPass   string
-	certHosts []string
-	weakPass  bool
+	listen      string
+	adminUser   string
+	adminPass   string
+	dataDir     string
+	policyDir   string
+	logDir      string
+	caPublic    string
+	dnsAPI      string
+	dnsPass     string
+	certHosts   []string
+	weakPass    bool
+	catalogPath string
+	filterLog   string
 }
 
 func env(k, def string) string {
@@ -63,6 +65,8 @@ func loadConfig() config {
 		dnsPass:   os.Getenv("MDWEB_DNS_ADMIN_PASSWORD"),
 		certHosts: []string{os.Getenv("MDWEB_MGMT_IP"), os.Getenv("MDWEB_ADMIN_FQDN")},
 	}
+	c.catalogPath = env("MDWEB_CATALOG", "/var/lib/mdweb/lists/catalog.json")
+	c.filterLog = env("MDWEB_FILTER_LOG", filepath.Join(c.logDir, "filter", "blocked.log"))
 	if c.adminPass == "" {
 		log.Fatal("MDWEB_ADMIN_PASSWORD is not set in .env")
 	}
@@ -81,6 +85,7 @@ type app struct {
 type pageData struct {
 	Title    string
 	Active   string
+	Nav      string
 	CSRF     string
 	User     string
 	WeakPass bool
@@ -90,12 +95,16 @@ type pageData struct {
 }
 
 func (a *app) render(w http.ResponseWriter, r *http.Request, s *session, page, title string, data any) {
+	a.renderNav(w, r, s, page, page, title, data)
+}
+
+func (a *app) renderNav(w http.ResponseWriter, r *http.Request, s *session, page, nav, title string, data any) {
 	t, ok := a.pages[page]
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)
 		return
 	}
-	pd := pageData{Title: title, Active: page, Data: data, WeakPass: a.cfg.weakPass,
+	pd := pageData{Title: title, Active: page, Nav: nav, Data: data, WeakPass: a.cfg.weakPass,
 		OK: r.URL.Query().Get("ok"), Err: r.URL.Query().Get("err")}
 	if s != nil {
 		pd.CSRF, pd.User = s.csrf, s.user
@@ -174,7 +183,17 @@ func newApp(cfg config, store *Store) *app {
 			return t.Local().Format("2006-01-02 15:04:05")
 		},
 	}
-	for _, p := range []string{"login", "dashboard", "domains", "logs"} {
+	funcs["has"] = func(list []string, v string) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
+	funcs["join"] = strings.Join
+	funcs["add"] = func(a, b int) int { return a + b }
+	for _, p := range []string{"login", "dashboard", "domains", "logs", "filter", "groups", "filterlog"} {
 		a.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(webFS, "web/layout.html", "web/"+p+".html"))
 	}
 	return a
@@ -194,6 +213,15 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /domains/{list}/remove", a.auth.Require(a.domainsRemove))
 	mux.HandleFunc("GET /logs", a.auth.Require(a.logs))
 	mux.HandleFunc("GET /ca.crt", a.auth.Require(a.caCert))
+	mux.HandleFunc("GET /filter", a.auth.Require(a.filterPage))
+	mux.HandleFunc("POST /filter/settings", a.auth.Require(a.filterSettings))
+	mux.HandleFunc("POST /filter/schedules/add", a.auth.Require(a.scheduleAdd))
+	mux.HandleFunc("POST /filter/schedules/remove", a.auth.Require(a.scheduleRemove))
+	mux.HandleFunc("GET /groups", a.auth.Require(a.groupsPage))
+	mux.HandleFunc("POST /groups/add", a.auth.Require(a.groupAdd))
+	mux.HandleFunc("POST /groups/remove", a.auth.Require(a.groupRemove))
+	mux.HandleFunc("POST /groups/move", a.auth.Require(a.groupMove))
+	mux.HandleFunc("GET /logs/filter", a.auth.Require(a.filterLogPage))
 	return securityHeaders(mux)
 }
 
@@ -250,6 +278,8 @@ type dashboardData struct {
 	Recent          []LogEntry
 	Requests        int
 	Denied          int
+	FilterBlocks    int
+	Categories      int
 	LogErr          string
 }
 
@@ -264,6 +294,12 @@ func (a *app) dashboard(w http.ResponseWriter, r *http.Request, s *session) {
 	all, err := tailLog(a.accessLog(), 2<<20, "", false, 100000)
 	if err != nil {
 		d.LogErr = "Squid logs are not available yet."
+	}
+	if fb, err := tailFilterLog(a.cfg.filterLog, 2<<20, "", 100000); err == nil {
+		d.FilterBlocks = len(fb)
+	}
+	if p.Filter != nil {
+		d.Categories = len(p.Filter.Categories)
 	}
 	d.Requests = len(all)
 	for _, e := range all {
@@ -290,6 +326,8 @@ func listInfo(list string) (heading, desc string, ok bool) {
 	switch list {
 	case "blocked":
 		return "Blocked domains", "Blocked both in DNS (Technitium) and in the proxy. A domain includes all of its subdomains.", true
+	case "allowed":
+		return "Allowed sites", "Never blocked by the web filter (categories and file types). Use it for sites that are wrongly categorized. Domains on the blocked list are still blocked.", true
 	case "nobump":
 		return "HTTPS inspection exceptions", "These domains pass through the proxy without decryption (banking, health, public institutions, apps with pinned certificates). The antivirus and the content filter cannot analyze them.", true
 	}
@@ -305,10 +343,13 @@ func (a *app) domains(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	p := a.store.Snapshot()
 	domains := p.Blocked
-	if list == "nobump" {
+	switch list {
+	case "nobump":
 		domains = p.NoBump
+	case "allowed":
+		domains = p.Allowed
 	}
-	a.render(w, r, s, "domains", heading, domainsData{List: list, Heading: heading, Description: desc, Domains: domains})
+	a.renderNav(w, r, s, "domains", "domains-"+list, heading, domainsData{List: list, Heading: heading, Description: desc, Domains: domains})
 }
 
 func (a *app) domainsAdd(w http.ResponseWriter, r *http.Request, s *session) {

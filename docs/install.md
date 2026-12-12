@@ -133,6 +133,19 @@ curl -s -x http://IP:3128 http://example.org | grep -o "Access blocked"
 dig @IP example.org     # also blocked in DNS (0.0.0.0 or NXDOMAIN)
 ```
 
+**Web filter, category:** under **Web filter**, tick *Social networks* and save. Wait until the filter has downloaded the lists (`docker compose logs filter` shows `categories: loaded ...`), then:
+```bash
+curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://www.facebook.com/ | grep -o "Access blocked"
+```
+Blocks appear under **Logs > Web filter blocks**.
+
+**Web filter, file type:** add `exe` under *Blocked file types*, then:
+```bash
+curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe | grep -o "not allowed"
+```
+
+**Groups:** under **Groups**, add your own IP address with the *unrestricted* policy; the two requests above must now pass.
+
 **HTTPS exception:** for a domain listed under **HTTPS exceptions** (e.g. `paypal.com`), the certificate issuer must be the original one, not mdweb. Add your local banks and government sites to this list.
 
 **On a Windows client:** import `mdweb-ca.crt` into *Trusted Root Certification Authorities*, set the proxy to `IP:3128` and browse normally.
@@ -145,6 +158,7 @@ docker compose exec squid squid -k parse -f /etc/squid/squid.conf
 docker compose exec squid cat /etc/squid/squid.conf
 docker compose logs icap-av      # SquidClamav path, clamd connection
 docker compose logs admin        # Technitium synchronization
+docker compose logs filter       # category download, policy reloads
 ```
 
 If the `icap-av` image fails to build, open an issue with the output of `docker compose build icap-av`. It is the part most sensitive to package versions.
