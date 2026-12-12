@@ -68,7 +68,6 @@ cat <<EOF
 
 # --- Privacy ----------------------------------------------------------
 forwarded_for delete
-via off
 
 # --- ACLs -------------------------------------------------------------
 acl localnet src $ALLOWED_NETS
@@ -79,9 +78,16 @@ acl step1 at_step SslBump1
 acl mdweb_blocked dstdomain "$(policy_file blocked_domains.txt)"
 acl mdweb_blocked_sni ssl::server_name "$(policy_file blocked_domains.txt)"
 acl mdweb_nobump ssl::server_name "$(policy_file nobump_domains.txt)"
-# Clients whose HTTPS is decrypted (they must trust the mdweb CA)
-acl mdweb_bump_nets src "$(policy_file bump_networks.txt)"
 EOF
+
+# Clients whose HTTPS is decrypted (they must trust the mdweb CA). A list that
+# only contains 0.0.0.0/0 and ::/0 means everyone: Squid wants the word "all".
+BUMP_FILE=$(policy_file bump_networks.txt)
+if grep -vE '^[[:space:]]*(#|$)' "$BUMP_FILE" | grep -vqxE '[[:space:]]*(0\.0\.0\.0/0|::/0)[[:space:]]*'; then
+  echo "acl mdweb_bump_nets src \"$BUMP_FILE\""
+else
+  echo "acl mdweb_bump_nets src all"
+fi
 
 if [ -n "$FILTER_IP" ]; then
   # For HTTPS that is not decrypted, the web filter is asked about the server
