@@ -473,10 +473,11 @@ func (s *Server) inspect(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, i
 		fmt.Fprintf(bw, "ICAP/1.0 204 No Content\r\nISTag: %s\r\nEncapsulated: null-body=0\r\n\r\n", istag)
 		return nil
 	}
-	// Send the message back unchanged, with the body we read.
+	// Send the message back unchanged, with the body we read (for RESPMOD
+	// without the request headers, see echo).
 	var enc []string
 	var hdrs bytes.Buffer
-	if len(req.ReqHdr) > 0 {
+	if len(req.ReqHdr) > 0 && req.Method == "REQMOD" {
 		enc = append(enc, fmt.Sprintf("req-hdr=%d", hdrs.Len()))
 		hdrs.Write(req.ReqHdr)
 	}
@@ -499,7 +500,9 @@ func (s *Server) inspect(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, i
 func echo(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, istag string) error {
 	var enc []string
 	var hdrs bytes.Buffer
-	if len(req.ReqHdr) > 0 {
+	// A RESPMOD response carries only the response (RFC 3507, 4.9.2): Squid
+	// rejects a req-hdr section there as an ICAP protocol error.
+	if len(req.ReqHdr) > 0 && req.Method == "REQMOD" {
 		enc = append(enc, fmt.Sprintf("req-hdr=%d", hdrs.Len()))
 		hdrs.Write(req.ReqHdr)
 	}

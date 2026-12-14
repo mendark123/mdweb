@@ -586,3 +586,18 @@ func TestCheckAPI(t *testing.T) {
 		t.Fatalf("clean site: %v", m)
 	}
 }
+
+func TestRESPMODEchoWithoutRequestHeaders(t *testing.T) {
+	s := startServer(t, &PolicyFile{Policies: map[string]*PolicySpec{"default": {}}}, nil)
+	c, _ := net.Dial("tcp", s.addr)
+	defer c.Close()
+	reqH := "GET http://x.example/ HTTP/1.1\r\nHost: x.example\r\n\r\n"
+	resH := "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\n"
+	// no preview, no Allow: 204 -> echo
+	msg := fmt.Sprintf("RESPMOD icap://x/respmod ICAP/1.0\r\nHost: x\r\nEncapsulated: req-hdr=0, res-hdr=%d, res-body=%d\r\n\r\n%s%s5\r\nhello\r\n0\r\n\r\n",
+		len(reqH), len(reqH)+len(resH), reqH, resH)
+	r := roundTrip(t, bufio.NewReader(c), c, msg)
+	if r.status != 200 || r.header["encapsulated"] != fmt.Sprintf("res-hdr=0, res-body=%d", len(resH)) || r.body != resH+"hello" {
+		t.Fatalf("echo: %+v", r)
+	}
+}

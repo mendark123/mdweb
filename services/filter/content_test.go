@@ -181,8 +181,9 @@ func TestICAPContentAnalysis(t *testing.T) {
 		t.Fatalf("clean page: %+v", r)
 	}
 	// clean page, no Allow: 204: the body comes back unchanged
-	if r := send("news.example", []byte(cleanHTML), "", false); r.status != 200 || !strings.HasSuffix(r.body, cleanHTML) {
-		t.Fatalf("echo: %+v", r)
+	if r := send("news.example", []byte(cleanHTML), "", false); r.status != 200 || !strings.HasSuffix(r.body, cleanHTML) ||
+		!strings.HasPrefix(r.header["encapsulated"], "res-hdr=0, res-body=") || strings.HasPrefix(r.body, "GET ") {
+		t.Fatalf("echo must contain only the response: %+v", r)
 	}
 	// allowed site: no inspection at all (204 right after the headers)
 	if r := roundTrip(t, br, c, respmodMsg("GET http://trusted.example/ HTTP/1.1\r\nHost: trusted.example\r\n\r\n",
