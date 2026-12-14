@@ -1,0 +1,66 @@
+# mdweb content analysis: adult content (English and Romanian).
+# Format: weight<TAB>phrase. Phrases are matched as whole words, case and
+# diacritics are ignored. Negative weights lower the score (education, health).
+# A page is blocked when the total reaches the filter's threshold (default 100).
+50	porn
+50	porno
+50	pornography
+50	pornografie
+40	xxx
+40	hardcore sex
+40	free porn
+40	porn videos
+40	sex videos
+40	filme porno
+40	filme xxx
+40	videoclipuri porno
+30	nude girls
+30	naked girls
+30	fete goale
+30	femei goale
+30	sex cam
+30	live sex
+30	sex live
+30	webcam sex
+30	camgirl
+30	camgirls
+30	escort girls
+30	escorte
+30	escorta
+25	milf
+25	hentai
+25	blowjob
+25	anal sex
+25	sex anal
+25	gangbang
+25	threesome
+25	orgy
+25	orgie
+25	nsfw
+20	erotic
+20	erotic videos
+20	erotica
+20	filme erotice
+20	poze erotice
+20	adult content
+20	adults only
+20	18+ only
+20	strip tease
+20	striptease
+20	stripper
+15	nude
+15	naked
+15	nud
+15	goala
+15	sexy
+10	lingerie
+10	lenjerie intima
+-40	sexual education
+-40	educatie sexuala
+-30	sexual health
+-30	sanatate sexuala
+-30	breast cancer
+-30	cancer mamar
+-20	pregnancy
+-20	sarcina
+-20	medical

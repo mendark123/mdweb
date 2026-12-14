@@ -96,15 +96,53 @@ func (f *filter) ISTag() string {
 	return `"mdweb-0"`
 }
 
-func (f *filter) Decide(req *icapRequest) *BlockResponse {
+func (f *filter) Decide(req *icapRequest) Verdict {
 	st := f.state.Load()
 	if st == nil {
-		return nil
+		return Verdict{}
 	}
+	hreq, r, ok := f.request(req)
+	if !ok {
+		// RESPMOD without request headers: nothing we can check reliably.
+		return Verdict{}
+	}
+	if req.Method == "REQMOD" {
+		d := st.policy.CheckRequest(r, st.cats)
+		if d.Block {
+			u := requestURL(hreq)
+			f.logBlock(r, d, u)
+			return Verdict{Block: blockResponse(d, u, r)}
+		}
+		// Content analysis needs bodies it can decode: ask servers for gzip
+		// instead of Brotli/Zstandard (unless Brotli support is built in).
+		if rules, _, _ := st.policy.contentFor(r); rules != nil && hreq.Method == http.MethodGet {
+			if h, changed := rewriteAcceptEncoding(req.ReqHdr, brotliReader != nil); changed {
+				return Verdict{ReqHdr: h}
+			}
+		}
+		return Verdict{}
+	}
+	resp, err := parseHTTPResponse(req.ResHdr, hreq)
+	if err != nil {
+		return Verdict{}
+	}
+	d := st.policy.CheckResponse(r, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
+	if d.Block {
+		u := requestURL(hreq)
+		f.logBlock(r, d, u)
+		return Verdict{Block: blockResponse(d, u, r)}
+	}
+	if rules, _, _ := st.policy.contentFor(r); rules != nil && inspectable(resp) {
+		return Verdict{Inspect: true}
+	}
+	return Verdict{}
+}
+
+// request parses the encapsulated HTTP request of an ICAP request.
+func (f *filter) request(req *icapRequest) (*http.Request, Request, bool) {
 	hreq, err := parseHTTPRequest(req.ReqHdr)
 	if err != nil {
-		// RESPMOD without request headers: nothing we can check reliably.
-		return nil
+		return nil, Request{}, false
 	}
 	r := Request{
 		Method:   hreq.Method,
@@ -117,22 +155,95 @@ func (f *filter) Decide(req *icapRequest) *BlockResponse {
 	if r.Host == "" && hreq.URL != nil {
 		r.Host = hreq.URL.Host
 	}
-	var d Decision
-	if req.Method == "REQMOD" {
-		d = st.policy.CheckRequest(r, st.cats)
-	} else {
-		resp, err := parseHTTPResponse(req.ResHdr, hreq)
-		if err != nil {
-			return nil
-		}
-		d = st.policy.CheckResponse(r, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
+	return hreq, r, true
+}
+
+// inspectable: successful HTML pages of a reasonable size.
+func inspectable(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusOK {
+		return false
 	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if !strings.HasPrefix(ct, "text/html") && !strings.HasPrefix(ct, "application/xhtml+xml") {
+		return false
+	}
+	if resp.ContentLength > maxInspectBody {
+		return false
+	}
+	return true
+}
+
+func (f *filter) Inspect(req *icapRequest, body []byte) *BlockResponse {
+	st := f.state.Load()
+	if st == nil || len(body) == 0 {
+		return nil
+	}
+	hreq, r, ok := f.request(req)
+	if !ok {
+		return nil
+	}
+	resp, err := parseHTTPResponse(req.ResHdr, hreq)
+	if err != nil {
+		return nil
+	}
+	doc, ok := decodeBody(body, resp.Header.Get("Content-Encoding"), 4*maxInspectBody)
+	if !ok {
+		return nil // an encoding we cannot read: allow
+	}
+	d, score := st.policy.CheckContent(r, extractText(doc))
 	if !d.Block {
 		return nil
 	}
-	fullURL := requestURL(hreq)
-	f.logBlock(r, d, fullURL)
-	return blockResponse(d, fullURL, r)
+	u := requestURL(hreq)
+	d.Reason += " " + topPhrases(score)
+	f.logBlock(r, d, u)
+	return blockResponse(d, u, r)
+}
+
+func topPhrases(s ContentScore) string {
+	if len(s.Top) == 0 {
+		return ""
+	}
+	return "Matched: " + strings.Join(s.Top, ", ") + "."
+}
+
+// rewriteAcceptEncoding keeps only the encodings the filter can decode.
+func rewriteAcceptEncoding(raw []byte, brotli bool) ([]byte, bool) {
+	lines := strings.Split(string(raw), "\r\n")
+	changed := false
+	for i, l := range lines {
+		k, v, ok := strings.Cut(l, ":")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "Accept-Encoding") {
+			continue
+		}
+		var keep []string
+		for _, e := range strings.Split(v, ",") {
+			name := strings.ToLower(strings.TrimSpace(strings.Split(e, ";")[0]))
+			switch name {
+			case "gzip", "x-gzip", "deflate", "identity", "*":
+				keep = append(keep, strings.TrimSpace(e))
+			case "br":
+				if brotli {
+					keep = append(keep, strings.TrimSpace(e))
+				} else {
+					changed = true
+				}
+			default: // zstd, compress, ...
+				changed = true
+			}
+		}
+		if !changed {
+			return raw, false
+		}
+		if len(keep) == 0 {
+			keep = []string{"gzip", "deflate"}
+		}
+		lines[i] = "Accept-Encoding: " + strings.Join(keep, ", ")
+	}
+	if !changed {
+		return raw, false
+	}
+	return []byte(strings.Join(lines, "\r\n")), true
 }
 
 func requestURL(r *http.Request) string {

@@ -93,13 +93,15 @@ func (a *app) filterDelete(w http.ResponseWriter, r *http.Request, s *session) {
 // --- One filter: categories, file types, sites, schedules ----------------------------------
 
 type filterPageData struct {
-	Filter        FilterPolicy
-	Groups        []string
-	IsDefault     bool
-	Catalog       *catalog
-	CatalogReady  bool
-	Days          []string
-	CategoryLabel map[string]string
+	Filter           FilterPolicy
+	ContentList      any
+	DefaultThreshold int
+	Groups           []string
+	IsDefault        bool
+	Catalog          *catalog
+	CatalogReady     bool
+	Days             []string
+	CategoryLabel    map[string]string
 }
 
 func (a *app) filterPage(w http.ResponseWriter, r *http.Request, s *session) {
@@ -123,6 +125,7 @@ func (a *app) filterPage(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	a.renderNav(w, r, s, "filter", "filter", p.Name, filterPageData{
 		Filter: *p, Groups: f.GroupsUsing(p.ID), IsDefault: p.ID == defaultPolicyID,
+		ContentList: contentCategoryList, DefaultThreshold: defaultContentThreshold,
 		Catalog: cat, CatalogReady: ready, Days: dayNames, CategoryLabel: labels,
 	})
 }
@@ -149,9 +152,28 @@ func (a *app) filterSettings(w http.ResponseWriter, r *http.Request, s *session)
 		return strings.TrimPrefix(strings.TrimPrefix(v, "*"), ".")
 	})
 	mimes, badMimes := cleanList(r.FormValue("mime"), mimeRe.MatchString, nil)
+	contentCats, badContent := cleanList(strings.Join(r.Form["content_category"], " "), func(c string) bool {
+		for _, k := range contentCategoryList {
+			if k.Name == c {
+				return true
+			}
+		}
+		return false
+	}, nil)
+	phrases, badPhrases := cleanPhrases(r.FormValue("content_phrases"))
+	threshold := defaultContentThreshold
+	if t := strings.TrimSpace(r.FormValue("content_threshold")); t != "" {
+		n, err := strconv.Atoi(t)
+		if err != nil || n < 10 || n > 1000 {
+			badContent = append(badContent, "threshold "+t+" (10-1000)")
+		} else {
+			threshold = n
+		}
+	}
 	allowed, badAllowed := cleanDomains(r.FormValue("allowed"))
 	blocked, badBlocked := cleanDomains(r.FormValue("blocked"))
 	bad := append(append(append(append(badCats, badExts...), badMimes...), badAllowed...), badBlocked...)
+	bad = append(append(bad, badContent...), badPhrases...)
 	if len(bad) > 0 {
 		redirectMsg(w, r, back, "err", "Not saved. Invalid values: "+strings.Join(bad, ", "))
 		return
@@ -172,6 +194,7 @@ func (a *app) filterSettings(w http.ResponseWriter, r *http.Request, s *session)
 		}
 		p.Description = desc
 		p.Categories, p.Extensions, p.MIME, p.Allowed, p.Blocked = cats, exts, mimes, allowed, blocked
+		p.ContentCategories, p.ContentPhrases, p.ContentThreshold = contentCats, phrases, threshold
 		return nil
 	})
 	if err != nil {

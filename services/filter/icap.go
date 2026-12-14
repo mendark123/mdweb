@@ -60,11 +60,24 @@ func (r *icapRequest) allow204() bool {
 
 // Handler decides what to do with a REQMOD/RESPMOD request.
 type Handler interface {
-	// Options returns the ISTag of the current policy.
+	// ISTag returns the ISTag of the current policy.
 	ISTag() string
-	// Decide returns nil to allow, or an HTTP response (headers + body) to send instead.
-	Decide(req *icapRequest) *BlockResponse
+	// Decide looks at the ICAP request and its encapsulated HTTP headers.
+	Decide(req *icapRequest) Verdict
+	// Inspect is called with the (possibly truncated) body when Decide asked
+	// for it; it returns nil to allow.
+	Inspect(req *icapRequest, body []byte) *BlockResponse
 }
+
+// Verdict is the decision taken on headers.
+type Verdict struct {
+	Block   *BlockResponse // send this response instead
+	Inspect bool           // read the body and call Inspect
+	ReqHdr  []byte         // REQMOD: replacement request headers (requests without a body only)
+}
+
+// maxInspectBody is the largest body kept in memory for content analysis.
+const maxInspectBody = 4 << 20
 
 type BlockResponse struct {
 	Status int
@@ -274,10 +287,9 @@ func expectCRLF(br *bufio.Reader) error {
 	return nil
 }
 
-// copyBody reads chunked body data until the terminating zero chunk.
-// With w == nil the data is discarded; otherwise it is re-chunked into w.
-// If stopAtPreview is set, it stops at the end of the preview.
-func (req *icapRequest) copyBody(br *bufio.Reader, w io.Writer) error {
+// readBody reads chunked body data until the terminating zero chunk and
+// passes every chunk to sink (which may be nil).
+func (req *icapRequest) readBody(br *bufio.Reader, sink func(size int64, r io.Reader) error) error {
 	for {
 		size, ieof, err := readChunkHeader(br)
 		if err != nil {
@@ -300,19 +312,51 @@ func (req *icapRequest) copyBody(br *bufio.Reader, w io.Writer) error {
 			}
 			return nil
 		}
-		if w != nil {
-			fmt.Fprintf(w, "%x\r\n", size)
-			if _, err := io.CopyN(w, br, size); err != nil {
+		lr := io.LimitReader(br, size)
+		if sink != nil {
+			if err := sink(size, lr); err != nil {
 				return err
 			}
-			io.WriteString(w, "\r\n")
-		} else if _, err := io.CopyN(io.Discard, br, size); err != nil {
+		}
+		if _, err := io.Copy(io.Discard, lr); err != nil { // whatever the sink did not read
 			return err
 		}
 		if err := expectCRLF(br); err != nil {
 			return err
 		}
 	}
+}
+
+// copyBody reads chunked body data until the terminating zero chunk.
+// With w == nil the data is discarded; otherwise it is re-chunked into w.
+func (req *icapRequest) copyBody(br *bufio.Reader, w io.Writer) error {
+	if w == nil {
+		return req.readBody(br, nil)
+	}
+	return req.readBody(br, func(size int64, r io.Reader) error {
+		fmt.Fprintf(w, "%x\r\n", size)
+		if _, err := io.CopyN(w, r, size); err != nil {
+			return err
+		}
+		_, err := io.WriteString(w, "\r\n")
+		return err
+	})
+}
+
+// bufferBody appends the body data to buf, keeping at most limit bytes
+// (limit < 0: everything). It returns true if data was dropped.
+func (req *icapRequest) bufferBody(br *bufio.Reader, buf *bytes.Buffer, limit int) (bool, error) {
+	truncated := false
+	err := req.readBody(br, func(size int64, r io.Reader) error {
+		if limit >= 0 && buf.Len()+int(size) > limit {
+			truncated = true
+			_, err := io.CopyN(buf, r, int64(max(limit-buf.Len(), 0)))
+			return err
+		}
+		_, err := io.CopyN(buf, r, size)
+		return err
+	})
+	return truncated, err
 }
 
 func (s *Server) handle(req *icapRequest, br *bufio.Reader, bw *bufio.Writer) error {
@@ -352,18 +396,19 @@ func (s *Server) handle(req *icapRequest, br *bufio.Reader, bw *bufio.Writer) er
 	}
 
 	// With a preview, read it now (it is empty with Preview: 0).
+	var body bytes.Buffer
 	if req.BodyName != "" && req.preview {
-		if err := req.copyBody(br, nil); err != nil {
+		if _, err := req.bufferBody(br, &body, -1); err != nil {
 			return err
 		}
 	}
 
-	block := s.Handler.Decide(req)
+	v := s.Handler.Decide(req)
 
 	// The rest of the body, if the client did not use preview (or the preview did not contain it all).
 	bodyPending := req.BodyName != "" && (!req.preview || !req.ieof)
 
-	if block != nil {
+	if v.Block != nil {
 		if bodyPending && !req.preview {
 			// No preview: the client sends the whole body anyway; discard it.
 			if err := req.copyBody(br, nil); err != nil {
@@ -371,7 +416,18 @@ func (s *Server) handle(req *icapRequest, br *bufio.Reader, bw *bufio.Writer) er
 			}
 		}
 		// After a preview the client waits for our answer and sends nothing more.
-		writeBlock(bw, istag, block)
+		writeBlock(bw, istag, v.Block)
+		return nil
+	}
+
+	if v.Inspect && req.BodyName != "" {
+		return s.inspect(req, br, bw, istag, &body, bodyPending)
+	}
+
+	if v.ReqHdr != nil && req.Method == "REQMOD" && req.BodyName == "" {
+		// Modified request headers (no body to carry along).
+		fmt.Fprintf(bw, "ICAP/1.0 200 OK\r\nISTag: %s\r\nEncapsulated: req-hdr=0, null-body=%d\r\n\r\n", istag, len(v.ReqHdr))
+		bw.Write(v.ReqHdr)
 		return nil
 	}
 
@@ -387,6 +443,60 @@ func (s *Server) handle(req *icapRequest, br *bufio.Reader, bw *bufio.Writer) er
 
 	// No preview and no "Allow: 204": echo the message back unchanged.
 	return echo(req, br, bw, istag)
+}
+
+// inspect reads the body (asking for it with "100 Continue" after a preview),
+// lets the handler analyze it and answers.
+func (s *Server) inspect(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, istag string, body *bytes.Buffer, pending bool) error {
+	allow204 := req.allow204()
+	limit := maxInspectBody
+	if !allow204 {
+		limit = -1 // the body must be sent back unchanged: keep all of it
+	}
+	if pending {
+		if req.preview {
+			io.WriteString(bw, "ICAP/1.0 100 Continue\r\n\r\n")
+			if err := bw.Flush(); err != nil {
+				return err
+			}
+		}
+		if _, err := req.bufferBody(br, body, limit); err != nil {
+			return err
+		}
+	}
+	inspected := body.Bytes()
+	if len(inspected) > maxInspectBody {
+		inspected = inspected[:maxInspectBody]
+	}
+	if block := s.Handler.Inspect(req, inspected); block != nil {
+		writeBlock(bw, istag, block)
+		return nil
+	}
+	if allow204 {
+		fmt.Fprintf(bw, "ICAP/1.0 204 No Content\r\nISTag: %s\r\nEncapsulated: null-body=0\r\n\r\n", istag)
+		return nil
+	}
+	// Send the message back unchanged, with the body we read.
+	var enc []string
+	var hdrs bytes.Buffer
+	if len(req.ReqHdr) > 0 {
+		enc = append(enc, fmt.Sprintf("req-hdr=%d", hdrs.Len()))
+		hdrs.Write(req.ReqHdr)
+	}
+	if len(req.ResHdr) > 0 {
+		enc = append(enc, fmt.Sprintf("res-hdr=%d", hdrs.Len()))
+		hdrs.Write(req.ResHdr)
+	}
+	enc = append(enc, fmt.Sprintf("%s=%d", req.BodyName, hdrs.Len()))
+	fmt.Fprintf(bw, "ICAP/1.0 200 OK\r\nISTag: %s\r\nEncapsulated: %s\r\n\r\n", istag, strings.Join(enc, ", "))
+	bw.Write(hdrs.Bytes())
+	if body.Len() > 0 {
+		fmt.Fprintf(bw, "%x\r\n", body.Len())
+		bw.Write(body.Bytes())
+		io.WriteString(bw, "\r\n")
+	}
+	io.WriteString(bw, "0\r\n\r\n")
+	return nil
 }
 
 func echo(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, istag string) error {

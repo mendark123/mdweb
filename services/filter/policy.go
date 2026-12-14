@@ -40,6 +40,12 @@ type PolicySpec struct {
 	AllowDomains    []string   `json:"allow_domains"`    // never filtered
 	BlockDomains    []string   `json:"block_domains"`
 	Schedules       []Schedule `json:"schedules"`
+
+	// Content analysis: built-in phrase categories (adult, gambling, drugs),
+	// the score that blocks a page, and custom "weight phrase" lines.
+	ContentCategories []string `json:"content_categories"`
+	ContentThreshold  int      `json:"content_threshold"`
+	ContentPhrases    []string `json:"content_phrases"`
 }
 
 // Schedule blocks extra categories during a time window, e.g. social networks
@@ -96,6 +102,7 @@ type compiledPolicy struct {
 	mimes        []string
 	allow, block *domainSet
 	windows      []window
+	content      *contentRules
 }
 
 type Policy struct {
@@ -156,6 +163,11 @@ func compileSpec(name string, s *PolicySpec) (*compiledPolicy, error) {
 		}
 	}
 	cp.allow, cp.block = newDomainSet(allow), newDomainSet(block)
+	content, err := compileContent(s.ContentCategories, s.ContentPhrases, s.ContentThreshold)
+	if err != nil {
+		return nil, fmt.Errorf("policy %s: %w", name, err)
+	}
+	cp.content = content
 	for i, sc := range s.Schedules {
 		w := window{days: map[time.Weekday]bool{}, cats: uniq(sc.BlockCategories)}
 		for _, d := range sc.Days {
@@ -444,4 +456,36 @@ func (p *Policy) Summary() string {
 	}
 	sort.Strings(names)
 	return fmt.Sprintf("tag=%s groups=[%s] default categories=%v", p.tag, strings.Join(names, ", "), p.def.cats)
+}
+
+// contentFor returns the content analysis rules that apply to a request, or
+// nil (no rules, unrestricted policy or allowed site).
+func (p *Policy) contentFor(r Request) (*contentRules, *compiledPolicy, string) {
+	cp, group := p.policyFor(r.ClientIP, r.User)
+	if cp.unrestricted || cp.content == nil {
+		return nil, cp, group
+	}
+	if host := normalizeHost(r.Host); host != "" && cp.allow.HasDomainOrParent(host) {
+		return nil, cp, group
+	}
+	return cp.content, cp, group
+}
+
+// CheckContent scores the visible text of a page.
+func (p *Policy) CheckContent(r Request, text string) (Decision, ContentScore) {
+	rules, cp, group := p.contentFor(r)
+	d := Decision{Policy: cp.name, PolicyName: cp.display, Group: group}
+	if rules == nil {
+		return d, ContentScore{}
+	}
+	score, block := rules.Score(normalizeText(text))
+	if block {
+		label := contentLabels[score.Category]
+		if label == "" {
+			label = score.Category
+		}
+		d.Block, d.Kind, d.Category = true, "content", score.Category
+		d.Reason = fmt.Sprintf("This page contains %s (content score %d).", strings.ToLower(label), score.Score)
+	}
+	return d, score
 }

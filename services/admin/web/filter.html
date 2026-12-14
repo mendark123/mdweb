@@ -34,6 +34,22 @@
 </section>
 
 <section class="card">
+  <h2>Content analysis</h2>
+  <p class="muted">Blocks HTML pages by the words on them, even on sites that are in no list. Each phrase (English and Romanian) has a weight; a page is blocked when one category reaches the threshold. Only for plain HTTP and decrypted HTTPS (see <a href="/https">HTTPS inspection</a>). Pages wait until they have been read in full (up to 4 MB), so leave it off where it is not needed.</p>
+  {{$cc := $f.ContentCategories}}
+  <div class="checks">
+  {{range .ContentList}}<label class="check"><input type="checkbox" name="content_category" value="{{.Name}}" {{if has $cc .Name}}checked{{end}}> {{.Label}} <span class="muted">({{.Hint}})</span></label>{{end}}
+  </div>
+  <div class="row wide">
+    <label>Threshold <span class="muted">(lower blocks more; default {{.DefaultThreshold}})</span>
+      <input name="content_threshold" type="number" min="10" max="1000" value="{{if $f.ContentThreshold}}{{$f.ContentThreshold}}{{else}}{{.DefaultThreshold}}{{end}}"></label>
+    <label>Custom phrases <span class="muted">(one per line: weight, then the phrase; negative weights lower the score)</span>
+      <textarea name="content_phrases" rows="4" placeholder="40 cazino online&#10;30 site de pariuri&#10;-50 stiri">{{join $f.ContentPhrases "&#10;"}}</textarea></label>
+  </div>
+  <p class="muted">Blocked pages show the score and the phrases that matched under <a href="/logs/filter">Logs</a>, which helps to tune the threshold and the phrases.</p>
+</section>
+
+<section class="card">
   <h2>Sites for this filter</h2>
   <p class="muted">For HTTP and HTTPS. A site and all its subdomains. <strong>Allowed</strong> sites skip every rule of this filter (categories, time rules and file types) but are still scanned by the antivirus. The global <a href="/domains/allowed">Allowed</a> and <a href="/domains/blocked">Blocked</a> lists apply as well.</p>
   <div class="row wide">

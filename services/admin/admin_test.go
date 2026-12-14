@@ -803,3 +803,46 @@ func TestCategorySources(t *testing.T) {
 		os.WriteFile(dst, b, 0o644)
 	}
 }
+
+func TestContentAnalysisSettings(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: dir, catalogPath: filepath.Join(dir, "c.json"),
+		filterLog: filepath.Join(dir, "b.log"), caPublic: filepath.Join(dir, "ca.crt")}, store)
+	srv := httptest.NewTLSServer(a.routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := srv.Client()
+	c.Jar = jar
+	resp, _ := c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"long-password-123"}})
+	csrf := between(readBody(resp), `name="csrf" value="`, `"`)
+	if body := readBody(mustGet(t, c, srv.URL+"/filter/default")); !strings.Contains(body, "Content analysis") || !strings.Contains(body, `value="100"`) {
+		t.Fatalf("page: %s", body)
+	}
+	resp, _ = c.PostForm(srv.URL+"/filter/default/settings", url.Values{"csrf": {csrf}, "category": {"malware"},
+		"content_category": {"gambling", "adult"}, "content_threshold": {"80"}, "content_phrases": {"40   cazino  online\n# comment\n-50 stiri\n"}})
+	if body := readBody(resp); !strings.Contains(body, "Saved") {
+		t.Fatalf("save: %s", body)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "filter", "policy.json"))
+	var m map[string]map[string]map[string]any
+	json.Unmarshal(b, &m)
+	d := m["policies"]["default"]
+	if fmt.Sprint(d["content_categories"]) != "[adult gambling]" || d["content_threshold"] != float64(80) || fmt.Sprint(d["content_phrases"]) != "[40 cazino online -50 stiri]" {
+		t.Fatalf("rendered: %v", d)
+	}
+	for _, bad := range []url.Values{
+		{"csrf": {csrf}, "content_category": {"violence"}},
+		{"csrf": {csrf}, "content_threshold": {"5"}},
+		{"csrf": {csrf}, "content_phrases": {"cazino online"}},
+		{"csrf": {csrf}, "content_phrases": {"0 zero"}},
+	} {
+		resp, _ = c.PostForm(srv.URL+"/filter/default/settings", bad)
+		if body := readBody(resp); !strings.Contains(body, "Invalid values") {
+			t.Fatalf("%v should be refused: %s", bad, body)
+		}
+	}
+	if dst := os.Getenv("MDWEB_DUMP_POLICY_CONTENT"); dst != "" {
+		os.WriteFile(dst, b, 0o644)
+	}
+}

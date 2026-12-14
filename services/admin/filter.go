@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +39,40 @@ type FilterPolicy struct {
 	Schedules   []FilterSchedule `json:"schedules"`
 	Allowed     []string         `json:"allowed"` // only for this filter (the global list applies too)
 	Blocked     []string         `json:"blocked"` // only for this filter
+
+	// Content analysis of HTML pages (weighted phrases).
+	ContentCategories []string `json:"content_categories,omitempty"`
+	ContentThreshold  int      `json:"content_threshold,omitempty"`
+	ContentPhrases    []string `json:"content_phrases,omitempty"`
+}
+
+// Built-in content analysis categories of mdweb-filter.
+var contentCategoryList = []struct{ Name, Label, Hint string }{
+	{"adult", "Adult content", "pornography, nudity, erotic"},
+	{"gambling", "Gambling", "casinos, betting, slots"},
+	{"drugs", "Drugs", "selling or promoting drugs"},
+}
+
+const defaultContentThreshold = 100
+
+var phraseLineRe = regexp.MustCompile(`^-?[0-9]{1,4}\s+\S.*$`)
+
+// cleanPhrases validates "weight phrase" lines.
+func cleanPhrases(raw string) (out, bad []string) {
+	for _, l := range strings.Split(raw, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		f := strings.Fields(l)
+		w, err := strconv.Atoi(f[0])
+		if !phraseLineRe.MatchString(l) || err != nil || w == 0 || w < -1000 || w > 1000 || len(l) > 200 {
+			bad = append(bad, l)
+			continue
+		}
+		out = append(out, strings.Join(f, " "))
+	}
+	return out, bad
 }
 
 type FilterSchedule struct {
@@ -324,12 +359,17 @@ func (s *Store) renderFilterLocked() error {
 		AllowDomains    []string   `json:"allow_domains,omitempty"`
 		BlockDomains    []string   `json:"block_domains,omitempty"`
 		Schedules       []schedule `json:"schedules,omitempty"`
+
+		ContentCategories []string `json:"content_categories,omitempty"`
+		ContentThreshold  int      `json:"content_threshold,omitempty"`
+		ContentPhrases    []string `json:"content_phrases,omitempty"`
 	}
 	policies := map[string]spec{unrestrictedPolicyID: {Name: "Unrestricted", Unrestricted: true}}
 	for _, p := range f.Policies {
 		sp := spec{Name: p.Name, BlockCategories: p.Categories, BlockExtensions: p.Extensions, BlockMIME: p.MIME,
-			AllowDomains: normalizeList(append(append([]string(nil), s.policy.Allowed...), p.Allowed...)),
-			BlockDomains: p.Blocked}
+			AllowDomains:      normalizeList(append(append([]string(nil), s.policy.Allowed...), p.Allowed...)),
+			BlockDomains:      p.Blocked,
+			ContentCategories: p.ContentCategories, ContentThreshold: p.ContentThreshold, ContentPhrases: p.ContentPhrases}
 		for _, sc := range p.Schedules {
 			sp.Schedules = append(sp.Schedules, schedule{Days: sc.Days, From: sc.From, To: sc.To, BlockCategories: sc.Categories})
 		}

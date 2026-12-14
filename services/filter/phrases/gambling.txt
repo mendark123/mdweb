@@ -1,0 +1,47 @@
+# mdweb content analysis: gambling (English and Romanian).
+# Format: weight<TAB>phrase. See adult.txt.
+40	online casino
+40	casino online
+40	cazino online
+40	cazinou online
+40	sports betting
+40	pariuri sportive
+40	pariuri online
+35	slot machines
+35	sloturi
+35	jocuri de noroc
+30	free spins
+30	rotiri gratuite
+30	rotiri gratis
+30	deposit bonus
+30	bonus de depunere
+30	bonus fara depunere
+30	no deposit bonus
+30	welcome bonus
+30	bonus de bun venit
+30	jackpot
+30	live casino
+30	cazino live
+25	roulette
+25	ruleta
+25	blackjack
+25	poker online
+25	bet now
+25	pariaza acum
+25	betting odds
+25	cote pariuri
+20	casino
+20	cazino
+20	cazinou
+20	bookmaker
+20	casa de pariuri
+20	pariuri
+20	betting
+15	odds
+15	cote
+15	wager
+15	miza
+-40	gambling addiction
+-40	dependenta de jocuri de noroc
+-30	responsible gaming help
+-30	joc responsabil

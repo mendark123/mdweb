@@ -1,0 +1,39 @@
+# mdweb content analysis: drugs (English and Romanian).
+# Format: weight<TAB>phrase. See adult.txt.
+40	buy weed
+40	buy cocaine
+40	cumpara iarba
+40	cumpar cocaina
+40	weed delivery
+40	drug shop
+40	darknet market
+35	buy mdma
+35	buy lsd
+35	magic mushrooms
+35	ciuperci halucinogene
+30	cocaine
+30	cocaina
+30	heroin
+30	heroina
+30	methamphetamine
+30	metamfetamina
+30	ecstasy
+30	mdma
+30	lsd
+25	cannabis seeds
+25	seminte de canabis
+25	marijuana
+25	canabis
+25	etnobotanice
+25	legal highs
+20	weed
+20	iarba
+20	stoned
+20	high quality cannabis
+-40	drug addiction
+-40	dependenta de droguri
+-40	drug prevention
+-40	prevenirea consumului de droguri
+-30	rehab
+-30	dezintoxicare
+-30	medical cannabis research
