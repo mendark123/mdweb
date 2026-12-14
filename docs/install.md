@@ -172,6 +172,12 @@ Blocks appear under **Logs > Web filter blocks**.
 curl -s -x http://IP:3128 --cacert mdweb-ca.crt https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe | grep -o "not allowed"
 ```
 
+**Content analysis:** in the *Default* filter, tick *Gambling* under *Content analysis* and save. A betting or casino site that is not in the category lists must show "This page contains gambling (content score ...)"; the phrases that matched are under **Logs > Web filter and DNS blocks**. If ordinary pages are blocked, raise the threshold or add negative phrases.
+
+**SafeSearch and YouTube:** tick *Enforce SafeSearch* and set *YouTube restricted mode* to *Strict*. A Google search must contain `safe=active` in the address, and YouTube must show "Restricted Mode is enabled by your network administrator".
+
+**Category lists:** under **Web filters > Category lists**, every built-in list must show a number of domains a few minutes after the start. A red error means the list could not be downloaded.
+
 **Groups and filters:** under **Web filters**, create a filter (e.g. *Test*) without *Social networks*. Under **Groups**, add your own IP address with that filter: `facebook.com` must now open, while the other rules of *Test* apply. With the *Unrestricted* filter, nothing is filtered (the antivirus still applies).
 
 **Block page for DNS:** a domain from the public block lists, opened in the browser, must show "This site is blocked by the DNS filter" (for HTTPS, if the client trusts the mdweb CA). Check that the DNS answer is the mdweb address: `nslookup doubleclick.net IP`. These blocks appear under **Logs > Web filter and DNS blocks**.

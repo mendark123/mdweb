@@ -424,11 +424,8 @@ func (s *Server) handle(req *icapRequest, br *bufio.Reader, bw *bufio.Writer) er
 		return s.inspect(req, br, bw, istag, &body, bodyPending)
 	}
 
-	if v.ReqHdr != nil && req.Method == "REQMOD" && req.BodyName == "" {
-		// Modified request headers (no body to carry along).
-		fmt.Fprintf(bw, "ICAP/1.0 200 OK\r\nISTag: %s\r\nEncapsulated: req-hdr=0, null-body=%d\r\n\r\n", istag, len(v.ReqHdr))
-		bw.Write(v.ReqHdr)
-		return nil
+	if v.ReqHdr != nil && req.Method == "REQMOD" {
+		return modifiedRequest(req, br, bw, istag, v.ReqHdr, &body, bodyPending)
 	}
 
 	if req.preview || req.allow204() {
@@ -566,4 +563,34 @@ func parseHTTPResponse(raw []byte, req *http.Request) (*http.Response, error) {
 		return nil, errors.New("no response headers")
 	}
 	return http.ReadResponse(bufio.NewReader(bytes.NewReader(raw)), req)
+}
+
+// modifiedRequest sends the request back with new headers and its body unchanged.
+func modifiedRequest(req *icapRequest, br *bufio.Reader, bw *bufio.Writer, istag string, hdr []byte, preview *bytes.Buffer, pending bool) error {
+	if req.BodyName == "" {
+		fmt.Fprintf(bw, "ICAP/1.0 200 OK\r\nISTag: %s\r\nEncapsulated: req-hdr=0, null-body=%d\r\n\r\n", istag, len(hdr))
+		bw.Write(hdr)
+		return nil
+	}
+	if pending && req.preview {
+		// We need the rest of the body to send it back.
+		io.WriteString(bw, "ICAP/1.0 100 Continue\r\n\r\n")
+		if err := bw.Flush(); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(bw, "ICAP/1.0 200 OK\r\nISTag: %s\r\nEncapsulated: req-hdr=0, req-body=%d\r\n\r\n", istag, len(hdr))
+	bw.Write(hdr)
+	if preview.Len() > 0 {
+		fmt.Fprintf(bw, "%x\r\n", preview.Len())
+		bw.Write(preview.Bytes())
+		io.WriteString(bw, "\r\n")
+	}
+	if pending {
+		if err := req.copyBody(br, bw); err != nil {
+			return err
+		}
+	}
+	io.WriteString(bw, "0\r\n\r\n")
+	return nil
 }

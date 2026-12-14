@@ -35,9 +35,12 @@
 - [ ] AD groups in policies
 - [ ] AD login for administrators, with roles
 
-## Stage 4: content analysis
-- [ ] HTML analysis with weighted phrases
-- [ ] Enforced Safe Search (Google, Bing, YouTube restricted mode)
+## Stage 4: content analysis (written, testing on a server)
+- [x] HTML analysis with weighted phrases (adult, gambling, drugs; English and Romanian), custom phrases, threshold per filter
+- [x] gzip/deflate decoding, Brotli when available, Accept-Encoding rewriting
+- [x] Enforced SafeSearch (Google, Bing, DuckDuckGo) and YouTube restricted mode, per filter
+- [x] Extra category lists (HaGeZi presets, custom lists) merged with UT1
+- [ ] More phrase categories (violence, hate, weapons)
 
 ## Stage 5: transparent gateway mode (one or two network interfaces) (tested with one interface)
 - [x] Explicit proxy and transparent mode at the same time

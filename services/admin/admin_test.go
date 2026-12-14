@@ -842,6 +842,17 @@ func TestContentAnalysisSettings(t *testing.T) {
 			t.Fatalf("%v should be refused: %s", bad, body)
 		}
 	}
+	resp, _ = c.PostForm(srv.URL+"/filter/default/settings", url.Values{"csrf": {csrf}, "safe_search": {"on"}, "youtube_restrict": {"strict"}, "content_category": {"gambling", "adult"}, "content_threshold": {"80"}, "content_phrases": {"40 cazino online\n-50 stiri"}})
+	readBody(resp)
+	b, _ = os.ReadFile(filepath.Join(dir, "filter", "policy.json"))
+	json.Unmarshal(b, &m)
+	if d := m["policies"]["default"]; d["safe_search"] != true || d["youtube_restrict"] != "strict" {
+		t.Fatalf("safe search / youtube: %v", d)
+	}
+	resp, _ = c.PostForm(srv.URL+"/filter/default/settings", url.Values{"csrf": {csrf}, "youtube_restrict": {"kids"}})
+	if body := readBody(resp); !strings.Contains(body, "Invalid values") {
+		t.Fatalf("bad youtube mode: %s", body)
+	}
 	if dst := os.Getenv("MDWEB_DUMP_POLICY_CONTENT"); dst != "" {
 		os.WriteFile(dst, b, 0o644)
 	}

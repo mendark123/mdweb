@@ -2,7 +2,7 @@
 
 **Open source secure web gateway**: content filtering, ICAP antivirus scanning and DNS filtering, managed from a single web interface.
 
-> Status: **stages 1, 2 and 5 work; tested on AlmaLinux 10** (explicit proxy, and transparent gateway with one network interface). HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, transparent gateway mode, and an admin UI. See the [roadmap](docs/roadmap.md).
+> Status: **stages 1, 2 and 5 tested on AlmaLinux 10; stage 4 (content analysis, SafeSearch) new** (explicit proxy, and transparent gateway with one network interface). HTTPS-inspecting proxy, ClamAV antivirus, DNS filtering, web filter with URL categories, file type rules, time-based rules and groups, transparent gateway mode, and an admin UI. See the [roadmap](docs/roadmap.md).
 
 ## What it does
 
@@ -20,7 +20,13 @@ Details in [docs/architecture.md](docs/architecture.md).
 
 ## Web filters
 
-Like the policies of commercial gateways, you can create several **named filters**, for example *Accounting*, *Production* or *Guests*. Each one has its own blocked categories, file types, time-based rules and its own allowed and blocked sites. **Groups**, defined by networks, IP addresses or (with AD) user names, decide which filter applies. Global allowed and blocked lists apply to everyone, in the proxy and in DNS.
+Like the policies of commercial gateways, you can create several **named filters**, for example *Accounting*, *Production* or *Guests*. Each one has:
+- blocked **URL categories**, from the UT1 lists combined with other public lists (HaGeZi presets for gambling, adult content, social networks, piracy, threats, scams and filter bypass; or any list you add);
+- **content analysis**: HTML pages are scored against weighted phrases (English and Romanian) for adult content, gambling and drugs, plus your own phrases, so pages are blocked even on sites that are in no list;
+- **SafeSearch** on Google, Bing and DuckDuckGo, and **YouTube restricted mode** (moderate or strict);
+- blocked **file types**, **time-based rules**, and its own allowed and blocked sites.
+
+**Groups**, defined by networks, IP addresses or (with AD) user names, decide which filter applies. Global allowed and blocked lists apply to everyone, in the proxy and in DNS.
 
 ## Deployment modes
 

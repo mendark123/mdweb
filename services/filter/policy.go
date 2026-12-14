@@ -46,6 +46,11 @@ type PolicySpec struct {
 	ContentCategories []string `json:"content_categories"`
 	ContentThreshold  int      `json:"content_threshold"`
 	ContentPhrases    []string `json:"content_phrases"`
+
+	// SafeSearch on Google, Bing and DuckDuckGo; YouTube restricted mode
+	// ("strict" or "moderate"). Both need decrypted HTTPS.
+	SafeSearch      bool   `json:"safe_search"`
+	YouTubeRestrict string `json:"youtube_restrict"`
 }
 
 // Schedule blocks extra categories during a time window, e.g. social networks
@@ -103,6 +108,8 @@ type compiledPolicy struct {
 	allow, block *domainSet
 	windows      []window
 	content      *contentRules
+	safeSearch   bool
+	youtube      string // "", "Strict", "Moderate"
 }
 
 type Policy struct {
@@ -168,6 +175,16 @@ func compileSpec(name string, s *PolicySpec) (*compiledPolicy, error) {
 		return nil, fmt.Errorf("policy %s: %w", name, err)
 	}
 	cp.content = content
+	cp.safeSearch = s.SafeSearch
+	switch strings.ToLower(strings.TrimSpace(s.YouTubeRestrict)) {
+	case "":
+	case "strict":
+		cp.youtube = "Strict"
+	case "moderate":
+		cp.youtube = "Moderate"
+	default:
+		return nil, fmt.Errorf("policy %s: youtube_restrict must be strict or moderate", name)
+	}
 	for i, sc := range s.Schedules {
 		w := window{days: map[time.Weekday]bool{}, cats: uniq(sc.BlockCategories)}
 		for _, d := range sc.Days {

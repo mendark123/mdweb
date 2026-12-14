@@ -4,9 +4,6 @@
   "policies": {
     "default": {
       "name": "Default",
-      "block_categories": [
-        "malware"
-      ],
       "content_categories": [
         "adult",
         "gambling"
@@ -15,7 +12,9 @@
       "content_phrases": [
         "40 cazino online",
         "-50 stiri"
-      ]
+      ],
+      "safe_search": true,
+      "youtube_restrict": "strict"
     },
     "unrestricted": {
       "name": "Unrestricted",

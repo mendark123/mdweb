@@ -170,6 +170,11 @@ func (a *app) filterSettings(w http.ResponseWriter, r *http.Request, s *session)
 			threshold = n
 		}
 	}
+	youtube := r.FormValue("youtube_restrict")
+	if youtube != "" && youtube != "moderate" && youtube != "strict" {
+		badContent = append(badContent, "YouTube mode "+youtube)
+	}
+	safeSearch := r.FormValue("safe_search") == "on"
 	allowed, badAllowed := cleanDomains(r.FormValue("allowed"))
 	blocked, badBlocked := cleanDomains(r.FormValue("blocked"))
 	bad := append(append(append(append(badCats, badExts...), badMimes...), badAllowed...), badBlocked...)
@@ -195,6 +200,7 @@ func (a *app) filterSettings(w http.ResponseWriter, r *http.Request, s *session)
 		p.Description = desc
 		p.Categories, p.Extensions, p.MIME, p.Allowed, p.Blocked = cats, exts, mimes, allowed, blocked
 		p.ContentCategories, p.ContentPhrases, p.ContentThreshold = contentCats, phrases, threshold
+		p.SafeSearch, p.YouTubeRestrict = safeSearch, youtube
 		return nil
 	})
 	if err != nil {

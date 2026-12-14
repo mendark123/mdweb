@@ -34,6 +34,18 @@
 </section>
 
 <section class="card">
+  <h2>Search engines and YouTube</h2>
+  <p class="muted">For plain HTTP and decrypted HTTPS (see <a href="/https">HTTPS inspection</a>).</p>
+  <label class="check"><input type="checkbox" name="safe_search" {{if $f.SafeSearch}}checked{{end}}> Enforce SafeSearch on Google, Bing and DuckDuckGo <span class="muted">(explicit results, images and videos are hidden)</span></label>
+  <label>YouTube restricted mode
+    <select name="youtube_restrict">
+      <option value="" {{if eq $f.YouTubeRestrict ""}}selected{{end}}>Off</option>
+      <option value="moderate" {{if eq $f.YouTubeRestrict "moderate"}}selected{{end}}>Moderate</option>
+      <option value="strict" {{if eq $f.YouTubeRestrict "strict"}}selected{{end}}>Strict</option>
+    </select></label>
+</section>
+
+<section class="card">
   <h2>Content analysis</h2>
   <p class="muted">Blocks HTML pages by the words on them, even on sites that are in no list. Each phrase (English and Romanian) has a weight; a page is blocked when one category reaches the threshold. Only for plain HTTP and decrypted HTTPS (see <a href="/https">HTTPS inspection</a>). Pages wait until they have been read in full (up to 4 MB), so leave it off where it is not needed.</p>
   {{$cc := $f.ContentCategories}}

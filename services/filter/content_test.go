@@ -252,6 +252,12 @@ func TestAdminContentContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if out, changed := rewriteRequest([]byte("GET /search?q=x HTTP/1.1\r\nHost: www.google.com\r\n\r\n"), "www.google.com", p.def, false, false); !changed || !strings.Contains(string(out), "safe=active") {
+		t.Fatalf("admin SafeSearch setting not applied: %q", out)
+	}
+	if p.def.youtube != "Strict" {
+		t.Fatalf("youtube: %q", p.def.youtube)
+	}
 	d, s := p.CheckContent(Request{Host: "x.example", Time: time.Now()}, "cazino online cazino online jackpot")
 	if !d.Block || s.Score < 80 {
 		t.Fatalf("threshold 80 with custom phrases: %+v %+v", d, s)

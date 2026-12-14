@@ -44,6 +44,9 @@ type FilterPolicy struct {
 	ContentCategories []string `json:"content_categories,omitempty"`
 	ContentThreshold  int      `json:"content_threshold,omitempty"`
 	ContentPhrases    []string `json:"content_phrases,omitempty"`
+
+	SafeSearch      bool   `json:"safe_search,omitempty"`      // Google, Bing, DuckDuckGo
+	YouTubeRestrict string `json:"youtube_restrict,omitempty"` // "", "moderate", "strict"
 }
 
 // Built-in content analysis categories of mdweb-filter.
@@ -363,13 +366,17 @@ func (s *Store) renderFilterLocked() error {
 		ContentCategories []string `json:"content_categories,omitempty"`
 		ContentThreshold  int      `json:"content_threshold,omitempty"`
 		ContentPhrases    []string `json:"content_phrases,omitempty"`
+
+		SafeSearch      bool   `json:"safe_search,omitempty"`
+		YouTubeRestrict string `json:"youtube_restrict,omitempty"`
 	}
 	policies := map[string]spec{unrestrictedPolicyID: {Name: "Unrestricted", Unrestricted: true}}
 	for _, p := range f.Policies {
 		sp := spec{Name: p.Name, BlockCategories: p.Categories, BlockExtensions: p.Extensions, BlockMIME: p.MIME,
 			AllowDomains:      normalizeList(append(append([]string(nil), s.policy.Allowed...), p.Allowed...)),
 			BlockDomains:      p.Blocked,
-			ContentCategories: p.ContentCategories, ContentThreshold: p.ContentThreshold, ContentPhrases: p.ContentPhrases}
+			ContentCategories: p.ContentCategories, ContentThreshold: p.ContentThreshold, ContentPhrases: p.ContentPhrases,
+			SafeSearch: p.SafeSearch, YouTubeRestrict: p.YouTubeRestrict}
 		for _, sc := range p.Schedules {
 			sp.Schedules = append(sp.Schedules, schedule{Days: sc.Days, From: sc.From, To: sc.To, BlockCategories: sc.Categories})
 		}

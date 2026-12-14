@@ -50,7 +50,10 @@ With `MDWEB_MODE=gateway`, the `gateway` container (host network, privileged) lo
 - Policy: `/etc/mdweb/filter/policy.json`, written by `mdweb-admin` and reloaded automatically. Groups (networks, IP addresses or user names, first match wins) map clients to the `default` or `unrestricted` policy.
 - URL categories: the UT1 lists, downloaded to the `filter-lists` volume and refreshed daily. Only the categories that some rule uses are loaded, in a compact sorted form (a few bytes of overhead per domain).
 - Blocks are written to `/var/log/mdweb/filter/blocked.log` (JSON lines), shown in the admin UI.
-- Planned: HTML analysis with weighted phrases (stage 4), enforced Safe Search (stage 4), AD group policies (stage 3).
+- **Extra category lists** (`/etc/mdweb/filter/sources.json`, from the admin UI): public domain lists in domains, hosts or AdBlock format, downloaded every 24 hours and merged with UT1 per category.
+- **Content analysis** (per filter): for successful `text/html` responses up to 4 MB, the filter asks Squid for the body (`100 Continue`), decodes it (gzip, deflate, Brotli if built in), extracts the visible text and scores it against weighted phrase lists (`phrases/*.txt`, embedded in the binary) and custom phrases. In REQMOD it rewrites `Accept-Encoding` so that servers send gzip. Only pages are delayed until they are read; images, video and downloads are not.
+- **SafeSearch** (query parameters for Google, Bing, DuckDuckGo) and **YouTube restricted mode** (`YouTube-Restrict` header on the hosts documented by Google) are added in REQMOD, per filter.
+- Planned: AD group policies (stage 3).
 - If the filter does not answer, Squid lets traffic through by default (`MDWEB_FILTER_FAIL_OPEN=true`).
 
 ### Block page for DNS (`mdweb-blockpage`)

@@ -3,9 +3,11 @@
 The project's own ICAP content filter, written in Go (standard library only).
 
 - **Services:** `icap://filter:1344/reqmod` and `icap://filter:1344/respmod`.
-- **REQMOD:** groups (network, IP or user) → policy; allowed sites, URL categories (with time-based rules), file extension in the URL.
-- **RESPMOD:** MIME type, file name from `Content-Disposition`, file extension in the URL.
-- Decides on headers only (`Preview: 0`), so response bodies are never sent to it.
+- **REQMOD:** groups (network, IP or user) → policy; allowed sites, URL categories (with time-based rules), file extension in the URL; SafeSearch and YouTube restricted mode; `Accept-Encoding` rewriting for content analysis.
+- **RESPMOD:** MIME type, file name from `Content-Disposition`, file extension in the URL; content analysis of HTML pages (weighted phrases in `phrases/`).
+- Decides on headers (`Preview: 0`); bodies are read only for HTML pages of filters with content analysis.
+- **Extra category lists:** `/etc/mdweb/filter/sources.json` (written by `mdweb-admin`), downloaded into `/var/lib/mdweb/lists/sources/`.
+- **Brotli:** built with `-tags brotli` (the Dockerfile tries this first) using `github.com/andybalholm/brotli` (MIT); without it, servers are asked for gzip.
 - **Policy:** `/etc/mdweb/filter/policy.json` (written by `mdweb-admin`), reloaded within ~5 seconds. An invalid file is ignored and the previous policy stays active. Without a file, a built-in policy blocks the security categories (malware, phishing, cryptojacking, DDoS).
 - **Categories:** downloaded from `MDWEB_CATEGORIES_URL` into `/var/lib/mdweb/lists`, refreshed every 24 hours; the list of available categories is written to `catalog.json` for the admin UI.
 - **Block log:** `/var/log/mdweb/filter/blocked.log` (JSON lines, rotated at 50 MB).

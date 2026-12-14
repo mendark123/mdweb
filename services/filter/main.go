@@ -113,10 +113,13 @@ func (f *filter) Decide(req *icapRequest) Verdict {
 			f.logBlock(r, d, u)
 			return Verdict{Block: blockResponse(d, u, r)}
 		}
-		// Content analysis needs bodies it can decode: ask servers for gzip
-		// instead of Brotli/Zstandard (unless Brotli support is built in).
-		if rules, _, _ := st.policy.contentFor(r); rules != nil && hreq.Method == http.MethodGet {
-			if h, changed := rewriteAcceptEncoding(req.ReqHdr, brotliReader != nil); changed {
+		// SafeSearch, YouTube restricted mode, and for content analysis an
+		// Accept-Encoding the filter can decode (gzip instead of Brotli/Zstandard,
+		// unless Brotli support is built in).
+		rules, cp, _ := st.policy.contentFor(r)
+		host := normalizeHost(r.Host)
+		if cp != nil && host != "" && !cp.allow.HasDomainOrParent(host) {
+			if h, changed := rewriteRequest(req.ReqHdr, host, cp, rules != nil, brotliReader != nil); changed {
 				return Verdict{ReqHdr: h}
 			}
 		}
