@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -115,6 +116,7 @@ type Catalog struct {
 	Source     string         `json:"source"`
 	UpdatedAt  time.Time      `json:"updated_at"`
 	Categories []CatalogEntry `json:"categories"`
+	Sources    []SourceStatus `json:"sources,omitempty"`
 }
 
 // Friendly names for the most common UT1 categories (others keep their file name).
@@ -134,6 +136,8 @@ var categoryLabels = map[string]string{
 	"social_networks": "Social networks", "sports": "Sports", "strict_redirector": "Redirectors (strict)",
 	"strong_redirector": "Redirectors (strong)", "translation": "Translation", "tricheur": "Cheating",
 	"update": "Software updates", "vpn": "VPN", "warez": "Warez / piracy", "webmail": "Webmail",
+	// categories that come only from extra sources
+	"scam": "Scams and fake shops", "bypass": "Filter bypass (DoH, VPN, proxies)",
 }
 
 func categoryLabel(name string) string {
@@ -153,28 +157,64 @@ func categoryOf(name string) string {
 	return path.Base(path.Dir(name))
 }
 
-// LoadCategories reads a UT1-style tar.gz archive (<category>/domains files).
-// Nested .tar.gz archives inside it are read as well. Only the categories in
-// wanted are kept in memory; all of them are counted for the catalog.
-func LoadCategories(archive string, wanted map[string]bool) (*Categories, *Catalog, error) {
-	f, err := os.Open(archive)
-	if err != nil {
+// LoadCategories reads a UT1-style tar.gz archive (<category>/domains files)
+// and the extra source lists, and merges them per category. Nested .tar.gz
+// archives are read as well. A missing archive is skipped. Only the categories
+// in wanted are kept in memory; all of them are counted for the catalog.
+func LoadCategories(archive string, sources []SourceSpec, listsDir string, wanted map[string]bool, tr *sourceTracker) (*Categories, *Catalog, error) {
+	l := &catLoader{wanted: wanted, domains: map[string][]string{}, counts: map[string]int{}}
+	catalog := &Catalog{Source: archive}
+	if f, err := os.Open(archive); err == nil {
+		err := l.readTarGz(bufio.NewReaderSize(f, 1<<20), archive, 0)
+		if st, serr := f.Stat(); serr == nil {
+			catalog.UpdatedAt = st.ModTime()
+		}
+		f.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
-	defer f.Close()
-	l := &catLoader{wanted: wanted, domains: map[string][]string{}, counts: map[string]int{}}
-	if err := l.readTarGz(bufio.NewReaderSize(f, 1<<20), archive, 0); err != nil {
-		return nil, nil, err
+	for _, src := range sources {
+		if !src.Enabled {
+			continue
+		}
+		st := SourceStatus{ID: src.ID, Category: src.Category}
+		if tr != nil {
+			st.Error = tr.get(src.ID)
+		}
+		p := sourceFile(listsDir, src.ID)
+		f, err := os.Open(p)
+		if err != nil {
+			if st.Error == "" {
+				st.Error = "not downloaded yet"
+			}
+			catalog.Sources = append(catalog.Sources, st)
+			continue
+		}
+		if fi, err := f.Stat(); err == nil {
+			st.UpdatedAt = fi.ModTime()
+		}
+		err = readDomainList(bufio.NewReaderSize(f, 1<<20), func(d string) {
+			st.Domains++
+			l.counts[src.Category]++
+			if wanted[src.Category] {
+				l.domains[src.Category] = append(l.domains[src.Category], d)
+			}
+		})
+		f.Close()
+		if err != nil {
+			st.Error = err.Error()
+		}
+		catalog.Sources = append(catalog.Sources, st)
 	}
 	cats := &Categories{sets: map[string]*domainSet{}}
-	catalog := &Catalog{Source: archive}
-	if st, err := f.Stat(); err == nil {
-		catalog.UpdatedAt = st.ModTime()
-	}
 	for cat, n := range l.counts {
 		catalog.Categories = append(catalog.Categories, CatalogEntry{Name: cat, Label: categoryLabel(cat), Domains: n})
 		if wanted[cat] {
-			cats.sets[cat] = newDomainSet(l.domains[cat])
+			cats.sets[cat] = newDomainSet(l.domains[cat]) // duplicates across sources are removed here
+			l.domains[cat] = nil
 		}
 	}
 	sort.Slice(catalog.Categories, func(i, j int) bool { return catalog.Categories[i].Label < catalog.Categories[j].Label })
@@ -246,9 +286,25 @@ func writeCatalog(dir string, c *Catalog) error {
 	return os.Rename(tmp, filepath.Join(dir, "catalog.json"))
 }
 
-// DownloadArchive fetches url into dest if dest is missing or older than maxAge.
-// It returns true if a new file was written.
+// DownloadArchive fetches the UT1 archive if it is missing or older than maxAge.
 func DownloadArchive(ctx context.Context, url, dest string, maxAge time.Duration) (bool, error) {
+	return download(ctx, url, dest, maxAge, func(p string) error {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if _, err := gzip.NewReader(f); err != nil {
+			return fmt.Errorf("download %s: not a gzip archive", url)
+		}
+		return nil
+	})
+}
+
+// download fetches url into dest if dest is missing or older than maxAge.
+// validate checks the downloaded file before it replaces dest.
+// It returns true if a new file was written.
+func download(ctx context.Context, url, dest string, maxAge time.Duration, validate func(string) error) (bool, error) {
 	if url == "" {
 		return false, nil
 	}
@@ -277,22 +333,16 @@ func DownloadArchive(ctx context.Context, url, dest string, maxAge time.Duration
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil && validate != nil {
+		err = validate(tmp)
+	}
 	if err != nil {
 		os.Remove(tmp)
 		return false, err
 	}
-	// Quick sanity check: it must be a readable gzip archive.
-	if f, err := os.Open(tmp); err == nil {
-		_, gzErr := gzip.NewReader(f)
-		f.Close()
-		if gzErr != nil {
-			os.Remove(tmp)
-			return false, fmt.Errorf("download %s: not a gzip archive", url)
-		}
-	}
 	if err := os.Rename(tmp, dest); err != nil {
 		return false, err
 	}
-	log.Printf("categories: downloaded %s (%d MB)", url, n>>20)
+	log.Printf("downloaded %s (%.1f MB)", url, float64(n)/(1<<20))
 	return true, nil
 }

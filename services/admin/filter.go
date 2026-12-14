@@ -61,14 +61,14 @@ const (
 )
 
 // Security categories blocked out of the box.
-var defaultCategories = []string{"malware", "phishing", "cryptojacking", "ddos"}
+var defaultCategories = []string{"malware", "phishing", "cryptojacking", "ddos", "scam"}
 
 // Shown when the category catalog has not been downloaded yet.
 var fallbackCategories = []string{
 	"adult", "agressif", "audio-video", "bitcoin", "chat", "cryptojacking", "dangerous_material", "dating",
 	"ddos", "doh", "download", "drogue", "filehosting", "gambling", "games", "hacking", "malware", "mixed_adult",
 	"phishing", "publicite", "redirector", "remote-control", "shopping", "shortener", "social_networks",
-	"sports", "vpn", "warez", "webmail",
+	"sports", "vpn", "warez", "webmail", "scam", "bypass",
 }
 
 var dayNames = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
@@ -363,8 +363,16 @@ type catalogEntry struct {
 }
 
 type catalog struct {
-	UpdatedAt  time.Time      `json:"updated_at"`
-	Categories []catalogEntry `json:"categories"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+	Categories []catalogEntry  `json:"categories"`
+	Sources    []catalogSource `json:"sources"`
+}
+
+type catalogSource struct {
+	ID        string    `json:"id"`
+	Domains   int       `json:"domains"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Error     string    `json:"error"`
 }
 
 func loadCatalog(p string) (*catalog, bool) {

@@ -2,6 +2,7 @@
 {{$csrf := .CSRF}}
 {{with .Data}}
 <h1>Web filters</h1>
+<p><a class="button small" href="/sources">Category lists</a></p>
 <p class="muted">A filter decides what is blocked: categories, file types, time-based rules and its own allowed and blocked sites. The <em>Default</em> filter applies to clients that match no group; assign the other filters to groups under <a href="/groups">Groups</a>. The global lists (<a href="/domains/blocked">Blocked</a>, <a href="/domains/allowed">Allowed</a>) apply to every filter.</p>
 
 <section class="card">

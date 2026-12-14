@@ -1,0 +1,47 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Data}}
+<p><a href="/filter">&larr; Web filters</a></p>
+<h1>Category lists</h1>
+<p class="muted">The web filter combines the <strong>UT1</strong> lists (Université Toulouse Capitole{{if .UT1}}, {{.UT1}} domains{{end}}) with the lists below, per category. Each list is downloaded by the filter and refreshed every 24 hours. Lists only use memory when their category is blocked by some filter.</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>List</th><th>Category</th><th>Domains</th><th>Updated</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr>
+        <td><strong>{{.Name}}</strong>{{if .Preset}} <span class="muted">(built in)</span>{{end}}<br><span class="muted url">{{.URL}}</span></td>
+        <td>{{.Label}}</td>
+        <td>{{if .Known}}{{.Domains}}{{else}}<span class="muted">–</span>{{end}}</td>
+        <td>{{if .Known}}{{if not .UpdatedAt.IsZero}}{{fmtTime .UpdatedAt}}{{end}}{{end}}</td>
+        <td>{{if not .Enabled}}<span class="muted">disabled</span>{{else if .Error}}<span class="bad">{{.Error}}</span>{{else if .Known}}<span class="good">active</span>{{else}}<span class="muted">waiting for the filter</span>{{end}}</td>
+        <td class="right">
+          <form method="post" action="/sources/toggle" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{.ID}}">
+            <button type="submit" class="small">{{if .Enabled}}Disable{{else}}Enable{{end}}</button></form>
+          {{if not .Preset}}<form method="post" action="/sources/remove" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{.ID}}">
+            <button type="submit" class="small danger">Remove</button></form>{{end}}
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Add a list</h2>
+  <p class="muted">Any public list of domains, one per line. The <em>hosts</em> format (<code>0.0.0.0 example.com</code>) and the AdBlock format (<code>||example.com^</code>) work too.</p>
+  <form method="post" action="/sources/add" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Name <input name="name" required maxlength="64" placeholder="Block List Project: Porn"></label>
+    <label>Address (URL) <input name="url" required maxlength="512" placeholder="https://example.org/list.txt"></label>
+    <div class="row wide">
+      <label>Category
+        <select name="category">{{range .Categories}}<option value="{{.Name}}">{{.Label}}</option>{{end}}</select></label>
+      <label>or a new category <input name="new_category" maxlength="64" placeholder="e.g. streaming"></label>
+    </div>
+    <button type="submit">Add</button>
+  </form>
+</section>
+{{end}}
+{{end}}

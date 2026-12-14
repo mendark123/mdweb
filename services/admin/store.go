@@ -14,13 +14,14 @@ import (
 
 // Policy is the persistent state managed from the web UI.
 type Policy struct {
-	Blocked          []string        `json:"blocked"`            // blocked domains (DNS + proxy), without a leading dot
-	NoBump           []string        `json:"nobump"`             // domains excluded from HTTPS inspection
-	Allowed          []string        `json:"allowed"`            // never blocked by the content filter
-	BumpNets         []string        `json:"bump_nets"`          // clients whose HTTPS is decrypted (empty = all)
-	DNSPushed        []string        `json:"dns_pushed"`         // blocked domains already pushed to Technitium
-	DNSAllowedPushed []string        `json:"dns_allowed_pushed"` // allowed domains already pushed to Technitium
-	Filter           *FilterSettings `json:"filter,omitempty"`
+	Blocked          []string         `json:"blocked"`            // blocked domains (DNS + proxy), without a leading dot
+	NoBump           []string         `json:"nobump"`             // domains excluded from HTTPS inspection
+	Allowed          []string         `json:"allowed"`            // never blocked by the content filter
+	BumpNets         []string         `json:"bump_nets"`          // clients whose HTTPS is decrypted (empty = all)
+	DNSPushed        []string         `json:"dns_pushed"`         // blocked domains already pushed to Technitium
+	DNSAllowedPushed []string         `json:"dns_allowed_pushed"` // allowed domains already pushed to Technitium
+	Filter           *FilterSettings  `json:"filter,omitempty"`
+	Sources          []CategorySource `json:"sources,omitempty"` // extra category lists
 }
 
 // Store keeps the policy on disk (JSON) and writes the files for Squid.
@@ -80,6 +81,7 @@ func (s *Store) Snapshot() Policy {
 	p.DNSPushed = append([]string(nil), s.policy.DNSPushed...)
 	p.DNSAllowedPushed = append([]string(nil), s.policy.DNSAllowedPushed...)
 	p.Filter = s.policy.Filter.Clone()
+	p.Sources = append([]CategorySource(nil), s.policy.Sources...)
 	return p
 }
 
@@ -190,6 +192,9 @@ func (s *Store) renderLocked() error {
 		b.WriteString(n + "\n")
 	}
 	if err := writeFileAtomic(filepath.Join(s.policyDir, "bump_networks.txt"), []byte(b.String()), 0o644); err != nil {
+		return err
+	}
+	if err := s.renderSourcesLocked(); err != nil {
 		return err
 	}
 	return s.renderFilterLocked()

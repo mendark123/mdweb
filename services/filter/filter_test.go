@@ -90,7 +90,7 @@ func TestLoadCategories(t *testing.T) {
 		"blacklists/malware/domains":         "evil.example\n",
 		"blacklists/README":                  "readme",
 	})
-	cats, catalog, err := LoadCategories(arch, map[string]bool{"adult": true, "malware": true})
+	cats, catalog, err := LoadCategories(arch, nil, "", map[string]bool{"adult": true, "malware": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestPolicyDecisions(t *testing.T) {
 		"blacklists/social_networks/domains": "facebook.com\n",
 		"blacklists/games/domains":           "games.example\n",
 	})
-	cats, _, err := LoadCategories(arch, map[string]bool{"adult": true, "social_networks": true, "games": true})
+	cats, _, err := LoadCategories(arch, nil, "", map[string]bool{"adult": true, "social_networks": true, "games": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestLoadNestedArchive(t *testing.T) {
 		"blacklists/doh/domains":   "dns.example\n",
 		"blacklists/adult/domains": "outer.example\n", // same category in both places: merged
 	})
-	cats, catalog, err := LoadCategories(filepath.Join(dir, "blacklists.tar.gz"), map[string]bool{"adult": true})
+	cats, catalog, err := LoadCategories(filepath.Join(dir, "blacklists.tar.gz"), nil, "", map[string]bool{"adult": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

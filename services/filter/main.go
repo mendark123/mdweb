@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net"
@@ -80,6 +81,8 @@ type state struct {
 type filter struct {
 	cfg   config
 	state atomic.Pointer[state]
+
+	tracker sourceTracker
 
 	logMu     sync.Mutex
 	logF      *os.File
@@ -234,6 +237,31 @@ func blockResponse(d Decision, u string, r Request) *BlockResponse {
 
 func (f *filter) archivePath() string { return filepath.Join(f.cfg.listsDir, "blacklists.tar.gz") }
 
+func (f *filter) sourcesPath() string {
+	return filepath.Join(filepath.Dir(f.cfg.policyPath), "sources.json")
+}
+
+// listsFingerprint changes when the archive, sources.json or a source list changes.
+func (f *filter) listsFingerprint() string {
+	var b strings.Builder
+	for _, p := range []string{f.archivePath(), f.sourcesPath()} {
+		if st, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%s:%d:%d;", p, st.ModTime().UnixNano(), st.Size())
+		}
+	}
+	if sources, err := LoadSources(f.sourcesPath()); err == nil {
+		for _, s := range sources {
+			if !s.Enabled {
+				continue
+			}
+			if st, err := os.Stat(sourceFile(f.cfg.listsDir, s.ID)); err == nil {
+				fmt.Fprintf(&b, "%s:%d;", s.ID, st.ModTime().UnixNano())
+			}
+		}
+	}
+	return b.String()
+}
+
 // reload compiles the policy and (re)loads the categories it needs.
 func (f *filter) reload(pf *PolicyFile, raw []byte, forceCats bool, prevWanted map[string]bool) (map[string]bool, error) {
 	pol, err := Compile(pf, raw, f.cfg.timezone)
@@ -247,20 +275,24 @@ func (f *filter) reload(pf *PolicyFile, raw []byte, forceCats bool, prevWanted m
 		cats = cur.cats
 	}
 	if forceCats || cats == nil || !sameSet(wanted, prevWanted) {
-		if _, err := os.Stat(f.archivePath()); err == nil {
-			start := time.Now()
-			c, catalog, err := LoadCategories(f.archivePath(), wanted)
-			if err != nil {
-				log.Printf("categories: %v (keeping the previous lists)", err)
+		sources, err := LoadSources(f.sourcesPath())
+		if err != nil {
+			log.Printf("sources: %v", err)
+		}
+		start := time.Now()
+		c, catalog, err := LoadCategories(f.archivePath(), sources, f.cfg.listsDir, wanted, &f.tracker)
+		if err != nil {
+			log.Printf("categories: %v (keeping the previous lists)", err)
+		} else {
+			cats = c
+			if err := writeCatalog(f.cfg.listsDir, catalog); err != nil {
+				log.Printf("categories: writing catalog: %v", err)
+			}
+			if len(catalog.Categories) == 0 && len(wanted) > 0 {
+				log.Print("categories: no lists available yet; category rules are inactive")
 			} else {
-				cats = c
-				if err := writeCatalog(f.cfg.listsDir, catalog); err != nil {
-					log.Printf("categories: writing catalog: %v", err)
-				}
 				log.Printf("categories: loaded %v in %s", c.Loaded(), time.Since(start).Round(time.Millisecond))
 			}
-		} else if len(wanted) > 0 {
-			log.Printf("categories: %s not available yet; category rules are inactive", f.archivePath())
 		}
 	}
 	f.state.Store(&state{policy: pol, cats: cats})
@@ -284,7 +316,7 @@ func (f *filter) watch(ctx context.Context) {
 	var lastMod time.Time
 	var lastSize int64 = -1
 	var wanted map[string]bool
-	var lastArchive time.Time
+	var lastLists string
 	loaded := false
 
 	load := func(forceCats bool) {
@@ -323,14 +355,11 @@ func (f *filter) watch(ctx context.Context) {
 		if err == nil {
 			mod, size = st.ModTime(), st.Size()
 		}
-		var archMod time.Time
-		if ast, err := os.Stat(f.archivePath()); err == nil {
-			archMod = ast.ModTime()
-		}
-		archiveChanged := !archMod.Equal(lastArchive)
-		if !loaded || !mod.Equal(lastMod) || size != lastSize || archiveChanged {
-			lastMod, lastSize, lastArchive = mod, size, archMod
-			load(archiveChanged)
+		lists := f.listsFingerprint()
+		listsChanged := lists != lastLists
+		if !loaded || !mod.Equal(lastMod) || size != lastSize || listsChanged {
+			lastMod, lastSize, lastLists = mod, size, lists
+			load(listsChanged)
 		}
 		select {
 		case <-ctx.Done():
@@ -342,17 +371,21 @@ func (f *filter) watch(ctx context.Context) {
 
 func (f *filter) downloader(ctx context.Context) {
 	if f.cfg.catURL == "" {
-		log.Print("categories: download disabled (MDWEB_CATEGORIES_URL=none)")
-		return
+		log.Print("categories: UT1 download disabled (MDWEB_CATEGORIES_URL=none)")
 	}
 	for {
-		if _, err := DownloadArchive(ctx, f.cfg.catURL, f.archivePath(), f.cfg.catMaxAge); err != nil {
-			log.Printf("categories: %v", err)
+		if f.cfg.catURL != "" {
+			if _, err := DownloadArchive(ctx, f.cfg.catURL, f.archivePath(), f.cfg.catMaxAge); err != nil {
+				log.Printf("categories: %v", err)
+			}
+		}
+		if sources, err := LoadSources(f.sourcesPath()); err == nil {
+			downloadSources(ctx, f.cfg.listsDir, sources, f.cfg.catMaxAge, &f.tracker)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Hour):
+		case <-time.After(5 * time.Minute): // new sources are picked up quickly; files are refreshed after catMaxAge
 		}
 	}
 }

@@ -339,7 +339,7 @@ func TestFilterPages(t *testing.T) {
 	def := func() map[string]any { return policy()["policies"].(map[string]any)["default"].(map[string]any) }
 
 	// defaults: security categories
-	if cats := def()["block_categories"].([]any); len(cats) != 4 {
+	if cats := def()["block_categories"].([]any); len(cats) != 5 {
 		t.Fatalf("default categories: %v", cats)
 	}
 	// page shows the catalog
@@ -715,5 +715,91 @@ func TestDNSSettings(t *testing.T) {
 	}
 	if fake.settings.Get("blockingType") != "CustomAddress" {
 		t.Fatalf("not sent: %v", fake.settings)
+	}
+}
+
+func TestCategorySources(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := NewStore(filepath.Join(dir, "data"), filepath.Join(dir, "squid"), nil)
+	if err := store.SeedSources(); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(`{"categories":[{"name":"gambling","label":"Gambling","domains":700000},{"name":"adult","label":"Adult content","domains":5000000}],
+		"sources":[{"id":"hagezi-gambling","domains":600000,"updated_at":"2026-12-14T08:00:00Z"},{"id":"hagezi-nsfw","domains":0,"error":"HTTP 503"}]}`), 0o644)
+	a := newApp(config{adminUser: "admin", adminPass: "long-password-123", logDir: dir, catalogPath: filepath.Join(dir, "catalog.json"),
+		filterLog: filepath.Join(dir, "b.log"), caPublic: filepath.Join(dir, "ca.crt")}, store)
+	srv := httptest.NewTLSServer(a.routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := srv.Client()
+	c.Jar = jar
+	resp, _ := c.PostForm(srv.URL+"/login", url.Values{"user": {"admin"}, "password": {"long-password-123"}})
+	csrf := between(readBody(resp), `name="csrf" value="`, `"`)
+	sources := func() []map[string]any {
+		b, _ := os.ReadFile(filepath.Join(dir, "filter", "sources.json"))
+		var m struct{ Sources []map[string]any }
+		json.Unmarshal(b, &m)
+		return m.Sources
+	}
+	if got := sources(); len(got) != len(presetSources) || got[0]["enabled"] != true {
+		t.Fatalf("presets: %v", got)
+	}
+	body := readBody(mustGet(t, c, srv.URL+"/sources"))
+	if !strings.Contains(body, "HaGeZi Gambling") || !strings.Contains(body, "600000") || !strings.Contains(body, "HTTP 503") || !strings.Contains(body, "(built in)") {
+		t.Fatalf("page: %s", body)
+	}
+	// add a custom list with a new category
+	resp, _ = c.PostForm(srv.URL+"/sources/add", url.Values{"csrf": {csrf}, "name": {"My streaming list"}, "url": {"https://lists.example/streaming.txt"}, "new_category": {"Streaming Sites"}})
+	if body = readBody(resp); !strings.Contains(body, "Added") {
+		t.Fatalf("add: %s", body)
+	}
+	got := sources()
+	last := got[len(got)-1]
+	if last["id"] != "custom-my-streaming-list" || last["category"] != "streaming_sites" {
+		t.Fatalf("custom: %v", last)
+	}
+	// invalid input
+	for _, v := range []url.Values{
+		{"csrf": {csrf}, "name": {"X"}, "url": {"ftp://x.example/a"}, "category": {"adult"}},
+		{"csrf": {csrf}, "name": {"Y"}, "url": {"https://lists.example/streaming.txt"}, "category": {"adult"}},
+		{"csrf": {csrf}, "name": {"<b>"}, "url": {"https://x.example/b"}, "category": {"adult"}},
+	} {
+		resp, _ = c.PostForm(srv.URL+"/sources/add", v)
+		if body = readBody(resp); !strings.Contains(body, "Not added") {
+			t.Fatalf("%v should be refused: %s", v, body)
+		}
+	}
+	// disable a preset; presets cannot be removed, custom lists can
+	c.PostForm(srv.URL+"/sources/toggle", url.Values{"csrf": {csrf}, "id": {"hagezi-social"}})
+	for _, s := range sources() {
+		if s["id"] == "hagezi-social" && s["enabled"] != false {
+			t.Fatal("toggle")
+		}
+	}
+	resp, _ = c.PostForm(srv.URL+"/sources/remove", url.Values{"csrf": {csrf}, "id": {"hagezi-tif"}})
+	if body = readBody(resp); !strings.Contains(body, "disabled, not removed") {
+		t.Fatalf("preset removal: %s", body)
+	}
+	c.PostForm(srv.URL+"/sources/remove", url.Values{"csrf": {csrf}, "id": {"custom-my-streaming-list"}})
+	if len(sources()) != len(presetSources) {
+		t.Fatal("custom removal")
+	}
+	// seeding again does not re-enable or duplicate
+	store.SeedSources()
+	n := 0
+	for _, s := range sources() {
+		if s["id"] == "hagezi-social" {
+			n++
+			if s["enabled"] != false {
+				t.Fatal("seeding must keep the user's choice")
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatal("seeding must not duplicate")
+	}
+	if dst := os.Getenv("MDWEB_DUMP_SOURCES"); dst != "" {
+		b, _ := os.ReadFile(filepath.Join(dir, "filter", "sources.json"))
+		os.WriteFile(dst, b, 0o644)
 	}
 }

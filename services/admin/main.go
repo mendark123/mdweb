@@ -155,6 +155,9 @@ func main() {
 	if err := store.SeedAllowed(defaultAllowed); err != nil {
 		log.Fatalf("store: %v", err)
 	}
+	if err := store.SeedSources(); err != nil {
+		log.Fatalf("store: %v", err)
+	}
 
 	a := newApp(cfg, store)
 
@@ -220,7 +223,7 @@ func newApp(cfg config, store *Store) *app {
 	}
 	funcs["join"] = strings.Join
 	funcs["add"] = func(a, b int) int { return a + b }
-	for _, p := range []string{"login", "dashboard", "domains", "logs", "filters", "filter", "groups", "filterlog", "https"} {
+	for _, p := range []string{"login", "dashboard", "domains", "logs", "filters", "filter", "groups", "filterlog", "https", "sources"} {
 		a.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(webFS, "web/layout.html", "web/"+p+".html"))
 	}
 	return a
@@ -252,6 +255,10 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /groups/remove", a.auth.Require(a.groupRemove))
 	mux.HandleFunc("POST /groups/move", a.auth.Require(a.groupMove))
 	mux.HandleFunc("GET /logs/filter", a.auth.Require(a.filterLogPage))
+	mux.HandleFunc("GET /sources", a.auth.Require(a.sourcesPage))
+	mux.HandleFunc("POST /sources/add", a.auth.Require(a.sourceAdd))
+	mux.HandleFunc("POST /sources/toggle", a.auth.Require(a.sourceToggle))
+	mux.HandleFunc("POST /sources/remove", a.auth.Require(a.sourceRemove))
 	mux.HandleFunc("GET /https", a.auth.Require(a.httpsPage))
 	mux.HandleFunc("POST /https/networks/add", a.auth.Require(a.bumpNetAdd))
 	mux.HandleFunc("POST /https/networks/remove", a.auth.Require(a.bumpNetRemove))
