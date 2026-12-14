@@ -35,7 +35,7 @@
 - [ ] AD groups in policies
 - [ ] AD login for administrators, with roles
 
-## Stage 4: content analysis (written, testing on a server)
+## Stage 4: content analysis ✅ (tested on AlmaLinux 10)
 - [x] HTML analysis with weighted phrases (adult, gambling, drugs; English and Romanian), custom phrases, threshold per filter
 - [x] gzip/deflate decoding, Brotli when available, Accept-Encoding rewriting
 - [x] Enforced SafeSearch (Google, Bing, DuckDuckGo) and YouTube restricted mode, per filter
